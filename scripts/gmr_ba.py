@@ -50,6 +50,10 @@ DEFAULTS = {
     "logit0": 2.0,  # initial overlap logit: +logit0 where the geometry says visible, -logit0 elsewhere
     "max_shift": 0.0,  # > 0: drop observations the refiners moved by more than this many px (prediction resolution)
     "rounds": 1,  # refine -> BA rounds
+    "round_res": "",  # per round (comma-separated, the last repeats; empty: res / nbr / pts / iters in every round):
+    "round_nbr": "",  # e.g. a cheap wide first round from the raw prediction (240x320, few neighbours and points)
+    "round_pts": "",  # before the full one
+    "round_iters": "",
     "iters": 25,  # LM iterations per round
     "lam": 1e-4,
     "loss_scale": 0.5,  # Cauchy scale, px at the prediction resolution
@@ -64,6 +68,8 @@ DEFAULTS = {
     "refiner_ckpt": "",  # refiners fine-tuned by scripts/gmr_train.py (empty: RoMa v2's)
     "eval_matches": 0,  # 1: with GT depth + cameras (HiRoom, ScanNet++, ETH3D), the error of the geometric and of the
     # refined matches against the true correspondence, binned by the geometric (initial) error: the refiners' basin
+    "focal_from": "",  # a run dir (e.g. bp25): start from <src>'s cameras and depth but with that run's focal length per
+    # frame (diagnostic: is a wrong initial focal what breaks a raw start?)
     "ba_init": "",  # gt: diagnostic, the BA starts from the GT cameras (matches still from <src>'s geometry): do the matches
     # prefer the truth, or the geometry they were predicted from?
     "depth_fit": "frame",  # frame | scene | points (per-frame smooth log-depth grid fitted to the BA points)
@@ -76,10 +82,32 @@ DEFAULTS = {
 _MODEL = {}
 
 
+def add_scale_refiners(m, names):
+    """Separate copies of a refiner for the coarse stages: name "<s>@<k>" = refiner s on the images downscaled by k
+    (scripts/gmr_train2.py separate=...); refine_warp uses such a copy where it exists, refiner s otherwise. Copies
+    not in names are removed."""
+    import copy
+
+    for n in [n for n in m.refiners if "@" in n and n not in names]:
+        del m.refiners[n]
+    for n in names:
+        if n not in m.refiners:
+            m.refiners[n] = copy.deepcopy(m.refiners[n.split("@")[0]])
+
+
 def refiner_model(ckpt=""):
     if ckpt and _MODEL.get("ckpt") != ckpt:
         m = refiner_model()
-        m.refiners.load_state_dict(torch.load(ckpt, map_location="cuda")["refiners"])
+        ck = torch.load(ckpt, map_location="cuda")
+        sd = ck["refiners"]
+        add_scale_refiners(m, sorted({k.split(".")[0] for k in sd if "@" in k.split(".")[0]}))
+        if "w" in m.refiners:
+            del m.refiners["w"]
+        if any(k.startswith("w.") for k in sd):
+            import gmr_wide
+
+            gmr_wide.add_wide(m, **gmr_wide.parse_kw(ck.get("cfg", {}).get("wide", "")))
+        m.refiners.load_state_dict(sd)
         m.eval()
         _MODEL["ckpt"] = ckpt
     if "m" not in _MODEL:
@@ -121,16 +149,130 @@ def geo_warp(depth, R, t, K, i, js, h, w, occ):
     return warp.clamp(-2, 2), vis
 
 
+def parse_stages(spec):
+    """Stage tokens: "<s>" = refiner s at the full refiner resolution, "<s>@<k>" = refiner s on the images downscaled
+    by k (a wider basin: the 1/4 refiner's correlation window of +-3 cells is then +-12 k px), "w" = the wide recurrent
+    refiner of scripts/gmr_wide.py at 1/8 (stored as (8, 1); it reads the 1/4 features), "A" = affine snap (stored as
+    (0, 0)): the correction of the stages so far is replaced by one affine displacement field per pair (affine_snap)."""
+    tok = {"w": (8, 1), "A": (0, 0)}
+    return [tok[x] if x in tok else (int(x.split("@")[0]), int(x.split("@")[1]) if "@" in x else 1) for x in spec.split(",") if x]
+
+
+def affine_snap(warp, warp0, mask, px, iters=6, c=2.0):
+    """Replace the correction warp - warp0 [B, h, w, 2] (normalised coordinates) by the affine field per pair that fits
+    it best on the mask [B, h, w] (robust: IRLS with a Huber weight of scale c px; px = px per normalised unit). The
+    initial error of a feed-forward warp is mostly smooth per pair (W0: one affine field per pair leaves 4 % instead of
+    39 % of SMALL's raw matches beyond 16 px), so a coarse stage that captures part of a pair's matches moves all of them."""
+    B, h, w, _ = warp.shape
+    g = norm_grid(h, w, warp.device).reshape(1, -1, 2).expand(B, -1, -1)
+    A = torch.cat([g, torch.ones_like(g[..., :1])], -1).double()  # [B, hw, 3]
+    d = (warp - warp0).reshape(B, -1, 2).double()
+    m = mask.reshape(B, -1).double()
+    wt = m.clone()
+    for _ in range(iters):
+        AtA = torch.einsum("bpi,bp,bpj->bij", A, wt, A) + 1e-6 * torch.eye(3, device=warp.device, dtype=torch.float64)
+        X = torch.linalg.solve(AtA, torch.einsum("bpi,bp,bpk->bik", A, wt, d))  # [B, 3, 2]
+        r = ((d - A @ X) * px.double()).norm(dim=-1)
+        wt = m * (c / r.clamp_min(c))
+    ok = (m.sum(1) >= 12)[:, None, None, None]
+    fit = (A @ X).float().reshape(B, h, w, 2)
+    return torch.where(ok, warp0 + fit, warp)
+
+
+def refine_warp(m, feats, depth, R, t, K, i, js, stages, cfg, Hl, Wl):
+    """Geometric warp of frame i into frames js (from depth, R, t, K), corrected by the refiner stages. Returns the
+    geometric warp at the first stage's resolution, the refined warp [B, hs, ws, 2] and the overlap logit (+ RoMa's
+    precision channels) [B, hs, ws, C] at the last stage's resolution. feats[k][s]: features of every frame."""
+    dev = depth.device
+    B = len(js)
+    s0, k0 = stages[0]
+    warp, vis = geo_warp(depth, R, t, K, i, js, Hl // (s0 * k0), Wl // (s0 * k0), cfg["occ"])
+    warp0 = warp
+    confd = torch.where(vis, cfg["logit0"], -cfg["logit0"])[..., None].float()
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=bool(cfg["amp"])):
+        for si, (s, k) in enumerate(stages):
+            if s == 0:  # affine snap of the correction so far, on the geometrically visible pixels
+                hs, ws = warp.shape[1:3]
+                w0 = F.interpolate(warp0.permute(0, 3, 1, 2), size=(hs, ws), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
+                warp = affine_snap(warp.float(), w0, confd[..., 0] > 0, torch.tensor([Wl / 2, Hl / 2], device=dev))
+                continue
+            hs, ws = Hl // (s * k), Wl // (s * k)
+            if warp.shape[1] != hs:
+                warp = F.interpolate(warp.permute(0, 3, 1, 2), size=(hs, ws), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
+                confd = F.interpolate(confd.permute(0, 3, 1, 2), size=(hs, ws), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
+            if s == 8:  # the wide recurrent refiner: its last warp and its overlap logit go on
+                f4 = feats[1][4]
+                warps, logit = m.refiners["w"](f4[i : i + 1].expand(B, -1, -1, -1), f4[js], warp.float(), confd[..., :1].float())
+                warp, confd = warps[-1].float(), logit.float()
+                continue
+            scale = torch.tensor((Wl / k / m.anchor_width, Hl / k / m.anchor_height), device=dev)
+            fs = feats[k][s]
+            # a coarse stage (k > 1) only updates the warp, the overlap logit stays the geometric one
+            out = stage_refiner(m, s, k)(f_A=fs[i : i + 1].expand(B, -1, -1, -1), f_B=fs[js], prev_warp=warp.float(),
+                                     prev_confidence=confd[..., :1].float() if k > 1 else confd.float(), scale_factor=scale)
+            warp = out["warp"].float()
+            # a stage that is repeated (iterated like a recurrent update: each pass re-centres the correlation
+            # window) only moves the warp; the confidence is taken from its last pass
+            if k == 1 and not (si + 1 < len(stages) and stages[si + 1] == (s, k)):
+                confd = out["confidence"].float()
+    return warp0, warp, confd
+
+
+def stage_refiner(m, s, k):
+    n = f"{s}@{k}"
+    return m.refiners[n] if k > 1 and n in m.refiners else m.refiners[str(s)]
+
+
+def scene_feats(m, imgs, Hl, Wl, toks):
+    """Refiner features of every frame [N, 3, H, W] at the refiner resolution Hl x Wl, for the scales of the stage
+    tokens: {k: {s: [N, h, w, C]}}."""
+    dev = "cuda"
+    N = len(imgs)
+    toks = [x for x in toks if x != "A"]
+    with torch.inference_mode():
+        lr = F.interpolate(imgs.to(dev), size=(Hl, Wl), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        feats = {}
+        for k in sorted({int(x.split("@")[1]) if "@" in x else 1 for x in toks}):
+            lk = lr if k == 1 else F.interpolate(lr, size=(Hl // k, Wl // k), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+            need = {4 if x == "w" else int(x.split("@")[0]) for x in toks if (int(x.split("@")[1]) if "@" in x else 1) == k}
+            fk = {}
+            for a in range(0, N, 8):  # preallocated per scale: a list + cat would hold every map twice
+                for s_, x in m.refiner_features(lk[a : a + 8]).items():
+                    if s_ not in need:
+                        continue
+                    if s_ not in fk:
+                        fk[s_] = torch.empty((N, *x.shape[1:]), dtype=x.dtype, device=dev)
+                    fk[s_][a : a + 8] = x
+            feats[k] = fk
+            del lk
+        del lr
+    return feats
+
+
+def gt_correspondence(gd, gR, gt_, gK, i, js, su, occ=0.03):
+    """True correspondences of frame i's pixels su [P, 2] (px) in frames js from GT depth gd [N, H, W] (0 = unknown)
+    and GT cameras: target pixels [B, P, 2], visible [B, P] (in front, inside, GT depth there agrees within occ) and
+    known [P] (the source pixel has GT depth, so its visibility is known)."""
+    N, H, W = gd.shape
+    dg = gd[i][su[:, 1].round().long().clamp(0, H - 1), su[:, 0].round().long().clamp(0, W - 1)]
+    ray = torch.stack([(su[:, 0] - gK[i, 0, 2]) / gK[i, 0, 0], (su[:, 1] - gK[i, 1, 2]) / gK[i, 1, 1], torch.ones_like(dg)], -1) * dg[:, None]
+    Xw = torch.einsum("ji,pj->pi", gR[i], ray - gt_[i])
+    Xc = torch.einsum("bij,pj->bpi", gR[js], Xw) + gt_[js][:, None]
+    zz = Xc[..., 2].clamp_min(1e-6)
+    tg = torch.stack([gK[js, 0, 0][:, None] * Xc[..., 0] / zz + gK[js, 0, 2][:, None], gK[js, 1, 1][:, None] * Xc[..., 1] / zz + gK[js, 1, 2][:, None]], -1)
+    ok = (dg > 0)[None] & (Xc[..., 2] > 1e-6) & (tg[..., 0] >= 0) & (tg[..., 0] <= W - 1) & (tg[..., 1] >= 0) & (tg[..., 1] <= H - 1)
+    dj = gd[js[:, None].expand(-1, len(su)), tg[..., 1].round().long().clamp(0, H - 1), tg[..., 0].round().long().clamp(0, W - 1)]
+    ok &= (dj > 0) & ((Xc[..., 2] - dj).abs() < occ * dj)  # visible in the neighbour by the GT depth
+    return tg, ok, dg > 0
+
+
 @torch.inference_mode()
 def refine_pairs(m, feats, depth, R, t, K, nb, cfg, Hl, Wl):
     """Per source frame: geometric warp into its neighbours, corrected by the refiners. Returns, for the sampled
     source pixels, the observations (frame, point, uv) and the 3D points, plus diagnostics."""
     dev = depth.device
     N, H, W = depth.shape
-    # stage tokens: "<s>" = refiner s at the full refiner resolution, "<s>@<k>" = refiner s on the images downscaled by k
-    # (a wider basin: the 1/4 refiner's correlation window of +-3 cells is then +-12 k px); a coarse stage (k > 1) only
-    # updates the warp, the overlap logit stays the geometric one
-    stages = [(int(x.split("@")[0]), int(x.split("@")[1]) if "@" in x else 1) for x in cfg["stages"].split(",") if x]
+    stages = parse_stages(cfg["stages"])
     fr_l, pt_l, uv_l, X_l, shift_l = [], [], [], [], []
     n_pts = 0
     conf = cfg["_conf"]
@@ -138,25 +280,7 @@ def refine_pairs(m, feats, depth, R, t, K, nb, cfg, Hl, Wl):
         js = nb[i]
         js = js[js != i]
         B = len(js)
-        s0, k0 = stages[0]
-        warp, vis = geo_warp(depth, R, t, K, i, js, Hl // (s0 * k0), Wl // (s0 * k0), cfg["occ"])
-        warp0 = warp
-        confd = torch.where(vis, cfg["logit0"], -cfg["logit0"])[..., None].float()
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=bool(cfg["amp"])):
-            for si, (s, k) in enumerate(stages):
-                hs, ws = Hl // (s * k), Wl // (s * k)
-                if warp.shape[1] != hs:
-                    warp = F.interpolate(warp.permute(0, 3, 1, 2), size=(hs, ws), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
-                    confd = F.interpolate(confd.permute(0, 3, 1, 2), size=(hs, ws), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
-                scale = torch.tensor((Wl / k / m.anchor_width, Hl / k / m.anchor_height), device=dev)
-                fs = feats[k][s]
-                out = m.refiners[str(s)](f_A=fs[i : i + 1].expand(B, -1, -1, -1), f_B=fs[js], prev_warp=warp.float(),
-                                         prev_confidence=confd[..., :1].float() if k > 1 else confd.float(), scale_factor=scale)
-                warp = out["warp"].float()
-                # a stage that is repeated (iterated like a recurrent update: each pass re-centres the correlation
-                # window) only moves the warp; the confidence is taken from its last pass
-                if k == 1 and not (si + 1 < len(stages) and stages[si + 1] == (s, k)):
-                    confd = out["confidence"].float()
+        warp0, warp, confd = refine_warp(m, feats, depth, R, t, K, i, js, stages, cfg, Hl, Wl)
         hs, ws = warp.shape[1:3]
         # source pixels: random among the confident ones, at the refiners' output resolution
         c = F.interpolate(conf[i][None, None], size=(hs, ws), mode="bilinear", align_corners=False)[0, 0]
@@ -175,17 +299,7 @@ def refine_pairs(m, feats, depth, R, t, K, nb, cfg, Hl, Wl):
         if cfg["max_shift"] > 0:
             keep &= shift < cfg["max_shift"]
         if cfg.get("_gt") is not None:  # true correspondences from the GT depth and cameras
-            gd, gR, gt_, gK = cfg["_gt"]
-            ii = torch.full((len(idx),), i, device=dev, dtype=torch.long)
-            dg = gd[i][su[:, 1].round().long().clamp(0, H - 1), su[:, 0].round().long().clamp(0, W - 1)]
-            ray = torch.stack([(su[:, 0] - gK[i, 0, 2]) / gK[i, 0, 0], (su[:, 1] - gK[i, 1, 2]) / gK[i, 1, 1], torch.ones_like(dg)], -1) * dg[:, None]
-            Xw = torch.einsum("ji,pj->pi", gR[i], ray - gt_[i])
-            Xc = torch.einsum("bij,pj->bpi", gR[js], Xw) + gt_[js][:, None]
-            zz = Xc[..., 2].clamp_min(1e-6)
-            tg = torch.stack([gK[js, 0, 0][:, None] * Xc[..., 0] / zz + gK[js, 0, 2][:, None], gK[js, 1, 1][:, None] * Xc[..., 1] / zz + gK[js, 1, 2][:, None]], -1)
-            ok = (dg > 0)[None] & (Xc[..., 2] > 1e-6) & (tg[..., 0] >= 0) & (tg[..., 0] <= W - 1) & (tg[..., 1] >= 0) & (tg[..., 1] <= H - 1)
-            dj = gd[js[:, None].expand(-1, len(idx)), tg[..., 1].round().long().clamp(0, H - 1), tg[..., 0].round().long().clamp(0, W - 1)]
-            ok &= (dj > 0) & ((Xc[..., 2] - dj).abs() < 0.03 * dj)  # visible in the neighbour by the GT depth
+            tg, ok, _ = gt_correspondence(*cfg["_gt"], i, js, su)
             t0 = torch.stack([(w0[..., 0] + 1) / 2 * W - 0.5, (w0[..., 1] + 1) / 2 * H - 0.5], -1)
             e0 = (t0 - tg).norm(dim=-1)[ok]
             e1 = (tu - tg).norm(dim=-1)[ok]
@@ -298,24 +412,15 @@ def refine_scene(files, pred, cfg):
     Kt = torch.from_numpy(K).float().to(dev)
     conf = torch.from_numpy(pred["conf"].astype(np.float32)).to(dev)
     cfg = {**cfg, "_conf": conf, "_conf_thr": float(torch.quantile(conf.flatten()[:: max(1, conf.numel() // 100000)], 0.1))}
-    with torch.inference_mode():
-        lr = F.interpolate(imgs.to(dev), size=(Hl, Wl), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        feats = {}
-        toks = [x for x in cfg["stages"].replace(";", ",").split(",") if x]
-        for k in sorted({int(x.split("@")[1]) if "@" in x else 1 for x in toks}):
-            lk = lr if k == 1 else F.interpolate(lr, size=(Hl // k, Wl // k), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-            need = {int(x.split("@")[0]) for x in toks if (int(x.split("@")[1]) if "@" in x else 1) == k}
-            fk = {}
-            for a in range(0, N, 8):  # preallocated per scale: a list + cat would hold every map twice
-                for s_, x in m.refiner_features(lk[a : a + 8]).items():
-                    if s_ not in need:
-                        continue
-                    if s_ not in fk:
-                        fk[s_] = torch.empty((N, *x.shape[1:]), dtype=x.dtype, device=dev)
-                    fk[s_][a : a + 8] = x
-            feats[k] = fk
-            del lk
-        del lr
+
+    def per(key, r, typ):
+        """Option key in round r: round_<key> (comma-separated, the last value repeats) or key itself."""
+        vals = [x for x in cfg[f"round_{key}"].split(",") if x]
+        return typ(vals[min(r, len(vals) - 1)]) if vals else typ(cfg[key])
+
+    toks = [x for x in cfg["stages"].replace(";", ",").split(",") if x]
+    res0 = per("res", 0, str)
+    feats_by_res = {res0: scene_feats(m, imgs, *(int(x) for x in res0.split("x")), toks)}
     sf.sync()
     info["feat_s"] = time.perf_counter() - t0
     cfg["_gt"], cfg["_match_eval"] = None, []
@@ -339,9 +444,13 @@ def refine_scene(files, pred, cfg):
     depth_cur = depth
     for rnd in range(cfg["rounds"]):
         t1 = time.perf_counter()
-        nb = rp.select_neighbors(dep, R, t, Kt, cfg["nbr"], 0.05, mode=cfg["nbr_mode"])
+        res_r = per("res", rnd, str)
+        if res_r not in feats_by_res:
+            feats_by_res = {res_r: scene_feats(m, imgs, *(int(x) for x in res_r.split("x")), toks)}  # one resolution held at a time
+        Hr, Wr = (int(x) for x in res_r.split("x"))
+        nb = rp.select_neighbors(dep, R, t, Kt, per("nbr", rnd, int), 0.05, mode=cfg["nbr_mode"])
         rs = cfg["stages"].split(";")  # per round, the last one repeats
-        obs = refine_pairs(m, feats, dep, R, t, Kt, nb, {**cfg, "stages": rs[min(rnd, len(rs) - 1)]}, Hl, Wl)
+        obs = refine_pairs(m, feats_by_res[res_r], dep, R, t, Kt, nb, {**cfg, "stages": rs[min(rnd, len(rs) - 1)], "pts": per("pts", rnd, int)}, Hr, Wr)
         sf.sync()
         info["match_s"] += time.perf_counter() - t1
         if obs is None:
@@ -371,7 +480,7 @@ def refine_scene(files, pred, cfg):
             ba.solve(cfg["gnc_iters"], cfg["lam"])
         lr_ = [float(x) for x in cfg["loss_rounds"].split(",") if x]
         ba.a = lr_[min(rnd, len(lr_) - 1)] if lr_ else cfg["loss_scale"]
-        hist = ba.solve(cfg["iters"], cfg["lam"])
+        hist = ba.solve(per("iters", rnd, int), cfg["lam"])
         sf.sync()
         info["ba_s"] += time.perf_counter() - t2
         info.update(cost0=c0, cost=hist[-1][0] if hist else c0, n_accept=sum(h[1] for h in hist))
@@ -440,6 +549,10 @@ def main():
             ex = os.path.join(sd, "unposed", "exports")
             gt = dict(np.load(os.path.join(ex, "gt_meta.npz"), allow_pickle=True))
             pred = dict(np.load(os.path.join(ex, "mini_npz", "results.npz")))
+            if cfg["focal_from"]:
+                other = np.load(os.path.join(cfg["focal_from"], "model_results", ds, scene, "unposed", "exports", "mini_npz", "results.npz"))
+                pred["intrinsics"] = pred["intrinsics"].copy()
+                pred["intrinsics"][:, 0, 0], pred["intrinsics"][:, 1, 1] = other["intrinsics"][:, 0, 0], other["intrinsics"][:, 1, 1]
             try:
                 ext, K, depth, info = refine_scene([str(f) for f in gt["image_files"]], pred, {**cfg, "_gt_ext": gt["extrinsics"].astype(np.float64), "_gt_K": gt["intrinsics"]})
             except torch.cuda.OutOfMemoryError as e:

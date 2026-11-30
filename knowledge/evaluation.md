@@ -35,6 +35,7 @@ Read this before comparing any two numbers. Updated 2026-11-10.
 | dev F1 mean, over seeds | ±0.5 to ±1 (HiRoom F1 alone ±2) | REPORT3 §0, ablations 2026-11-02 |
 | held-out AUC@3 mean, one seed | roughly ±0.5 | REPORT5 §9 |
 | a single scene | several points | the optimisation is chaotic (below) |
+| GMR W2 (`gmr_ba.py`), dev AUC@3 mean over the point-sampling seed | 70.8 to 72.8 (seeds 0-2, refiner `d3`; HiRoom 64.8 to 71.5), 69.7 to 69.8 for `w3f`: refiners within ~1.5 on dev are a tie, compare on the match benchmark (`gmr_eval.py`) and held-out | 2026-11-29, `gmr/t_d3_w2_s*` (knowledge/ideas/guided-match-refinement.md) |
 | ETH3D dev mean at long T | 30.4 to 39.9 over seeds (the radial gate decides differently) | REPORT4 §3 |
 | ETH3D dev mean, B′ T = 25, same seed | 20.8 / 27.2 (seeds 0 / 1) with the saved predictions vs 31.1 / 31.2 with a re-export that differs by ~1e-7 in depth (float round-off): the 3-scene mean moves by up to 10 points from an input perturbation that small. Compare ETH3D only over several seeds *and* on held-out (8 scenes) | 2026-11-24, `lpba/ft` (knowledge/ideas/da3-tta.md) |
 
