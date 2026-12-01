@@ -107,6 +107,9 @@ def refiner_model(ckpt=""):
             import gmr_wide
 
             gmr_wide.add_wide(m, **gmr_wide.parse_kw(ck.get("cfg", {}).get("wide", "")))
+        import gmr_ffeat
+
+        gmr_ffeat.attach(m, ck.get("cfg", {}))  # the feed-forward model's own features (refiner 4's input), if trained so
         m.refiners.load_state_dict(sd)
         m.eval()
         _MODEL["ckpt"] = ckpt
@@ -246,6 +249,12 @@ def scene_feats(m, imgs, Hl, Wl, toks):
             feats[k] = fk
             del lk
         del lr
+        if getattr(m, "ff", None) is not None:  # refiner 4 also / only reads the feed-forward model's maps (gmr_ffeat.py)
+            import gmr_ffeat
+
+            ff, s = gmr_ffeat.scene_ff(m, imgs)
+            _MODEL["ff_s"] = _MODEL.get("ff_s", 0.0) + s
+            gmr_ffeat.combine(feats, ff, m.ff_mode, Hl, Wl)
     return feats
 
 
@@ -404,6 +413,7 @@ def refine_scene(files, pred, cfg):
             m.refiner_features(F.interpolate(imgs[:2].to(dev), size=(Hl, Wl), mode="bicubic", align_corners=False, antialias=True))
         _MODEL["warm"] = 1
     info = {"num_frames": N}
+    _MODEL["ff_s"] = 0.0
     sf.sync()
     torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
@@ -422,7 +432,7 @@ def refine_scene(files, pred, cfg):
     res0 = per("res", 0, str)
     feats_by_res = {res0: scene_feats(m, imgs, *(int(x) for x in res0.split("x")), toks)}
     sf.sync()
-    info["feat_s"] = time.perf_counter() - t0
+    info["feat_s"] = time.perf_counter() - t0 - _MODEL["ff_s"]
     cfg["_gt"], cfg["_match_eval"] = None, []
     if cfg["eval_matches"]:
         import cv2
@@ -497,7 +507,10 @@ def refine_scene(files, pred, cfg):
         Kt[:, 0, 0] = Kt[:, 1, 1] = f0
         Kt[:, 0, 2], Kt[:, 1, 2] = cx, cy
     sf.sync()
-    info["opt_s"] = time.perf_counter() - t0
+    # the feed-forward maps (gmr_ffeat.py) are recomputed here, but a deployed pipeline gets them from the forward pass
+    # that made the prediction: reported as ff_s, not TTO time
+    info["ff_s"] = _MODEL["ff_s"]
+    info["opt_s"] = time.perf_counter() - t0 - _MODEL["ff_s"]
     info.update(focal=f0, radial=k0, peak_mem_gib=torch.cuda.max_memory_allocated() / 2**30)
     gt = try_gt(files, H, W)
     info.update(depth_err_in=abs_rel(depth, gt), depth_err_out=abs_rel(depth_cur, gt))

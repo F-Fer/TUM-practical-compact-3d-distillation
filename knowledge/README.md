@@ -126,7 +126,9 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
     - the wide recurrent refiner (W3): more reach and the best match benchmark, but −10 on dev HiRoom in BA (3 seeds;
       a stricter `vis_thresh` doesn't help);
     - longer training is saturated (D4, 24k steps: = D3 within noise);
-    - the refiner on DA3's own features;
+    - DA3-SMALL's own head maps in refiner 4 (11-30): instead of VGG worse; next to VGG a better match benchmark
+      (S_raw 0.516 vs 0.490, more reach) but dev W2 68.3 vs 71.7 (3 seeds; three HiRoom scenes, 2/3 of it in the
+      cheap round's untrained scales), so VGG stays. Like W3: match benchmark gains don't reach BA;
     - predicted precision in the BA;
     - depth from the BA points (a per-frame scale and a 16-cell grid barely help), then the iterative loop.
 
@@ -176,7 +178,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
 | [learned-depth-basis](ideas/learned-depth-basis.md) | rejected at tum1 scale / analysis tool adopted | fine-tune DA3 for PBA: learned depth basis, correction head, head fine-tuning (depth / first-order pose-sensitivity / photometric loss, in-domain and ARKit) don't transfer; **pose follows the low-frequency depth error; first-order model dp = -Hpp^-1 Hgp^T predicts the oracles and B′ (HiRoom)**; 12-cell grid +1.6 / +3.9 (H / E dev) |
 | [da3-tta](ideas/da3-tta.md) | open (positive, not compute-matched) | average DA3-SMALL depth + cameras over 7 passes (flip, reversed order, 3 other reference strategies) before B′: dev 42.9 → 48.0, held-out 43.8 → 46.7 (HiRoom 52.2 → 63.3, ScanNet++ 34.7 → 42.7); BASE neutral; distilling the ensemble into one pass fails |
 | [depth-free-pose](ideas/depth-free-pose.md) | open (AUC small positive, F1 not better than B′, no scaling) | pose-only refinement on the Sampson distance of dense NCC patch matches (no depth unknowns); epipolar → B′ → epipolar dev 46.1 vs 42.8; plane sweep on RoMa cameras F1 43.4 → 58.5 (HiRoom) |
-| [guided-match-refinement](ideas/guided-match-refinement.md) | **open, positive: scaled up (2026-11-29)** | the feed-forward geometry replaces RoMa v2's coarse stage: geometric warp of every covisible pair → RoMa's conv refiners → GPU BA with free points (`scripts/gmr_ba.py`). Scale-up (`gmr_train2.py`, Hypersim + TartanAir, the errors of SMALL / BASE / LARGE / DéjàView, 1.8 h, no benchmark scene): **from the raw prediction** with a cheap wide round (W2), held-out SMALL **76.6**, BASE **78.7**, LARGE **80.9**, DéjàView **80.9** at 9.2 s (benchmark-trained refiners from B′ 71.8 / 76.2 / 80.6); + depth-only PBA held-out F1 61.6 / 68.3 / 74.8 / 74.8. ARKit's LiDAR GT capped the ARKit-only refiners (68.1); the wide recurrent refiner W3 helps the match benchmark, not BA |
+| [guided-match-refinement](ideas/guided-match-refinement.md) | **open, positive: scaled up (2026-11-29)** | the feed-forward geometry replaces RoMa v2's coarse stage: geometric warp of every covisible pair → RoMa's conv refiners → GPU BA with free points (`scripts/gmr_ba.py`). Scale-up (`gmr_train2.py`, Hypersim + TartanAir, the errors of SMALL / BASE / LARGE / DéjàView, 1.8 h, no benchmark scene): **from the raw prediction** with a cheap wide round (W2), held-out SMALL **76.6**, BASE **78.7**, LARGE **80.9**, DéjàView **80.9** at 9.2 s (benchmark-trained refiners from B′ 71.8 / 76.2 / 80.6); + depth-only PBA held-out F1 61.6 / 68.3 / 74.8 / 74.8. ARKit's LiDAR GT capped the ARKit-only refiners (68.1); the wide recurrent refiner W3 and DA3-SMALL's own head maps next to VGG help the match benchmark, not BA |
 | [local-windows](ideas/local-windows.md) | rejected | DA3-SMALL is far better inside 16-frame windows (ScanNet++ local pairs AUC@3 19 vs 5) but stitched windows are a worse PBA start (27-30 vs 34.0) |
 | [distillation](ideas/distillation.md) | dropped | lessons from the strategy runs before the plan change; new pilot in dejaview-few-step-distillation |
 

@@ -71,6 +71,12 @@ DEFAULTS = {
     "eval_every": 0,  # > 0: scripts/gmr_eval.py on dev (S_raw, S_bp) every this many steps
     "init": "",  # refiners to start from (default RoMa v2's)
     "wide": "",  # settings of the wide refiner (stage w, scripts/gmr_wide.py), e.g. levels=4,radius=4,iters=6
+    "ffeat": "",  # the feed-forward model's own maps as refiner 4's input (scripts/gmr_ffeat.py names, e.g. rn1,fmain;
+    # empty: VGG only)
+    "ffeat_model": "depth-anything/DA3-SMALL",
+    "ffeat_mode": "cat",  # cat: next to VGG (the new projection columns start at 0, so training starts at `init`) |
+    # rep: instead of VGG (the projection starts as the least-squares fit of the VGG projection's output)
+    "ffeat_ctx": 24,  # frames of the window DA3 sees per item: the item's frames + random others, in window order
 }
 
 
@@ -86,6 +92,7 @@ class Windows(torch.utils.data.IterableDataset):
         roots.update(dict(x.split("=", 1) for x in cfg["roots"].split(",") if x))
         self.Hl, self.Wl = (int(x) for x in cfg["res"].split("x"))
         self.states, self.pairs, self.seed = cfg["states"].split(","), cfg["pairs"], cfg["seed"]
+        self.ffctx = cfg["ffeat_ctx"] if cfg["ffeat"] else 0
         self.sets = []
         for spec in cfg["data"].split(","):
             name, w = spec.split(":") if ":" in spec else (spec, "1")
@@ -114,15 +121,22 @@ class Windows(torch.utils.data.IterableDataset):
         fr = np.concatenate([[i], js])
         d = os.path.join(root, w)
         m = read_meta(d)
-        files = [os.path.join(d, f"{m['frames'][k]}.jpg") for k in fr]
-        img = sf.load_images(files, 378, 504)  # as the test path: the prediction's resolution, then the refiners'
-        img = F.interpolate(img, size=(self.Hl, self.Wl), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        if self.ffctx:  # DA3 sees the item's frames among others of the window (its features depend on the views)
+            others = rng.permutation(np.setdiff1d(np.arange(len(nb)), fr))[: max(0, self.ffctx - len(fr))]
+            ctx = np.sort(np.concatenate([fr, others]))
+            pos = np.searchsorted(ctx, fr)
+        else:
+            ctx, pos = fr, np.arange(len(fr))
+        files = [os.path.join(d, f"{m['frames'][k]}.jpg") for k in ctx]
+        img504 = sf.load_images(files, 378, 504)  # as the test path: the prediction's resolution, then the refiners'
+        img = F.interpolate(img504[pos], size=(self.Hl, self.Wl), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        extra = dict(ffimg=(img504 * 255).round().to(torch.uint8), ffpos=torch.from_numpy(pos)) if self.ffctx else {}
         gd = np.stack([read_depth(os.path.join(d, f"{m['frames'][k]}_depth.png"), m["depth_format"]) for k in fr])
         gK = scale_K(m["K"][fr], m["image_hw"], gd.shape[1:])
         return dict(name=f"{name}/{w}/{s}", img=(img * 255).round().to(torch.uint8),
                     sd=torch.from_numpy(st[f"{s}_depth"][fr].astype(np.float32)), sK=torch.from_numpy(st[f"{s}_K"][fr]),
                     sE=torch.from_numpy(st[f"{s}_E"][fr]), gd=torch.from_numpy(gd), gK=torch.from_numpy(gK).float(),
-                    gE=torch.from_numpy(m["E"][fr]).float())
+                    gE=torch.from_numpy(m["E"][fr]).float(), **extra)
 
     def __iter__(self):
         wi = torch.utils.data.get_worker_info()
@@ -151,6 +165,10 @@ def step_loss(m, items, cfg, stages, train_ids, dev, Hl, Wl):
         for k in ks:
             lk = imgs if k == 1 else F.interpolate(imgs, size=(Hl // k, Wl // k), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
             feats[k] = m.refiner_features(lk)
+        if getattr(m, "ff", None) is not None:  # refiner 4 also / only reads the feed-forward model's maps
+            import gmr_ffeat
+
+            gmr_ffeat.combine(feats, item_ff(m, items, dev), m.ff_mode, Hl, Wl)
         off = np.cumsum([0] + [p + 1 for p in P])
         ia = torch.tensor(np.concatenate([[off[b]] * P[b] for b in range(len(items))]), device=dev)  # source of each pair
         ib = torch.tensor(np.concatenate([np.arange(off[b] + 1, off[b + 1]) for b in range(len(items))]), device=dev)
@@ -226,6 +244,13 @@ def step_loss(m, items, cfg, stages, train_ids, dev, Hl, Wl):
     return loss, rec
 
 
+def item_ff(m, items, dev):
+    """The feed-forward maps of every item's frames (list of [M, C_i, h_i, w_i]; DA3 on the item's context frames), in
+    img order."""
+    per = [[f[it["ffpos"].to(dev)] for f in m.ff(it["ffimg"].to(dev).float() / 255)] for it in items]
+    return [torch.cat(fs) for fs in zip(*per)]
+
+
 def save_ckpt(obj, path):
     """torch.save through a temp file. On a full NFS disk the write can fail, or leave an empty file without an error
     (2026-11-28: every checkpoint of w3 was 0 bytes and replaced the good one), so a failed or empty write keeps the
@@ -299,6 +324,13 @@ def main():
 
         gmr_wide.add_wide(m, **gmr_wide.parse_kw(cfg["wide"]))
     gb.add_scale_refiners(m, sorted({n for n in m.refiners if "@" in n} | {x for x in cfg["separate"].split(",") if x}))
+    if cfg["ffeat"]:
+        import gmr_ffeat
+
+        gmr_ffeat.attach(m, cfg)
+        print(f"[train2] feed-forward maps {cfg['ffeat']} of {cfg['ffeat_model']}: {m.ff.dim} channels, mode {cfg['ffeat_mode']}, "
+              f"context {cfg['ffeat_ctx']} frames", flush=True)
+    need_lsq = bool(cfg["ffeat"]) and cfg["ffeat_mode"] == "rep" and hasattr(m.refiners["4"], "_vgg_proj_w")
     m.eval()
     for p in m.refiners.parameters():
         p.requires_grad_(False)
@@ -325,6 +357,18 @@ def main():
     dl = torch.utils.data.DataLoader(ds, batch_size=cfg["sources"], num_workers=cfg["workers"], collate_fn=lambda x: x,
                                      prefetch_factor=4 if cfg["workers"] else None, persistent_workers=bool(cfg["workers"]))
     it = iter(dl)
+    if need_lsq and step0 == 0:  # rep: the new projection starts as the least-squares fit of the VGG projection's output
+        import gmr_ffeat
+
+        pairs = []
+        for _ in range(8):
+            items = next(it)
+            with torch.no_grad():
+                v = m.refiner_features(torch.cat([x["img"] for x in items]).to(dev).float() / 255)[4]  # [M, h, w, 256]
+                g = gmr_ffeat.stage_maps(item_ff(m, items, dev), v.shape[1], v.shape[2])
+                sel = torch.randint(0, v.shape[0] * v.shape[1] * v.shape[2], (20000,), device=dev)
+                pairs.append((v.reshape(-1, v.shape[-1])[sel].float(), g.reshape(-1, g.shape[-1])[sel].float()))
+        print(f"[train2] rep: projection fitted to the VGG projection, relative residual {gmr_ffeat.lsq_init(m, pairs):.3f}", flush=True)
     t0, logs = time.time(), []
     ev_cfg = None
     for step in range(step0, cfg["steps"]):

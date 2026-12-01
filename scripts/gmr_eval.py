@@ -122,6 +122,10 @@ def eval_scene(m, files, gtm, preds, cfg):
                     fk[s_][a : a + 8] = x
         feats[k] = fk
     del lr
+    if getattr(m, "ff", None) is not None:  # the feed-forward model's maps for refiner 4 (gmr_ffeat.py)
+        import gmr_ffeat
+
+        gmr_ffeat.combine(feats, gmr_ffeat.scene_ff(m, imgs)[0], m.ff_mode, Hl, Wl)
     srcs = np.unique(np.linspace(0, N - 1, min(cfg["src_frames"], N)).round().astype(int))
     out = {}
     for lab, pred in preds.items():
