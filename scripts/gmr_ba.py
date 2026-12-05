@@ -35,10 +35,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = sf.DEV
 
 DEFAULTS = {
+    "preset": "",  # turbo | fast | base | precise (PRESETS below; key=value options given with it still win)
     "subset": "dev",  # dev | held-out | all (held-out = all but the first DEV[ds] scenes of <src>: for a source that
     # holds only the held-out scenes, e.g. sba_ho/*, use all)
     "datasets": "",
     "scenes": "",
+    "img_res": 0,  # longest side of the images the refiners read: the native images downscaled to it (never upscaled);
+    # 0 = decoded at the prediction's resolution (~504 px), as before 2026-12-05
     "nbr": 10,  # covisible neighbours per source frame
     "nbr_mode": "spread",
     "res": "384x512",  # H x W the refiners run at (multiples of 4); images are resized to it
@@ -77,6 +80,23 @@ DEFAULTS = {
     "amp": 1,
     "seed": 0,
     "save": 1,
+}
+
+# Operating points like RoMa v2's settings (2026-12-05). turbo / fast / base are configurations measured on DA3-SMALL
+# (old dev, refiner d3; knowledge: guided-match-refinement, "W2 cost"): turbo = one cheap round (b1, meant after B′: held-out
+# SMALL 69.6 at 2.1 s), fast = W2's c2 (dev 70.9 at 4.5 s), base = W2's c1 (dev 72.5 at 6.8 s, = W2 72.8 at 7.6 s).
+# precise (untested) is W2 plus a third round on the native images (img_res 1280) at 768 x 1024 with refiners 4 and 2
+# (the 1/1 stage gave nothing at 384 x 512 and its maps alone would take ~20 GB at 100 frames), as RoMa's precise
+# refines at 1280 px.
+D3 = "workspace/tto/DA3-SMALL/gmr/ft/d3.pt"
+_W2 = {"rounds": 2, "round_res": "240x320,384x512", "round_iters": "15,25", "loss_rounds": "2,0.5", "refiner_ckpt": D3}
+PRESETS = {
+    "turbo": {"rounds": 1, "res": "240x320", "nbr": 6, "pts": 1024, "stages": "4@2,4,4,2", "iters": 15, "refiner_ckpt": D3},
+    "fast": {**_W2, "stages": "4@4,4@2,4,4,2;4@2,4,4,2", "round_nbr": "6,6", "round_pts": "512,512"},
+    "base": {**_W2, "stages": "4@4,4@2,4,4,2;4@2,4,4,2", "round_nbr": "6,10", "round_pts": "512,1024"},
+    "precise": {**_W2, "rounds": 3, "stages": "4@4,4@2,4,4,2;4@2,4,4,2,1;4,2", "round_res": "240x320,384x512,768x1024",
+                "round_nbr": "6,10,10", "round_pts": "512,1024,2048", "round_iters": "15,25,25",
+                "loss_rounds": "2,0.5,0.5", "img_res": 1280},
 }
 
 _MODEL = {}
@@ -403,10 +423,13 @@ def refine_scene(files, pred, cfg):
     depth, ext, K = pred["depth"].astype(np.float32), pred["extrinsics"][:, :3].astype(np.float64), pred["intrinsics"].astype(np.float64)
     N, H, W = depth.shape
     Hl, Wl = (int(x) for x in cfg["res"].split("x"))
-    imgs = sf.load_images(files, H, W)  # decoding not timed
+    # decoding not timed; the refiners read the native images downscaled to img_res if it is set
+    imgs = sf.load_images_max(files, H, W, cfg["img_res"]) if cfg["img_res"] else sf.load_images(files, H, W)
     torch.manual_seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     m = refiner_model(cfg["refiner_ckpt"])
+    if cfg["img_res"] and getattr(m, "ff", None) is not None:
+        sys.exit("img_res with a gmr_ffeat checkpoint: its feed-forward maps would be computed on the large images")
     dev = "cuda"
     if "warm" not in _MODEL:  # cuDNN set-up is not TTO time
         with torch.inference_mode():
@@ -428,9 +451,20 @@ def refine_scene(files, pred, cfg):
         vals = [x for x in cfg[f"round_{key}"].split(",") if x]
         return typ(vals[min(r, len(vals) - 1)]) if vals else typ(cfg[key])
 
-    toks = [x for x in cfg["stages"].replace(";", ",").split(",") if x]
-    res0 = per("res", 0, str)
-    feats_by_res = {res0: scene_feats(m, imgs, *(int(x) for x in res0.split("x")), toks)}
+    rs = cfg["stages"].split(";")  # per round, the last one repeats
+
+    def round_feats(r, cache):
+        """Features for round r: only its own stages (before 2026-12-05 every round's stages were computed at every
+        resolution: same matches, but the 1/1 maps of a 768 x 1024 round alone would need ~20 GB); one held at a time."""
+        key = (per("res", r, str), rs[min(r, len(rs) - 1)])
+        if key not in cache:
+            cache.clear()
+            toks = [x for x in key[1].split(",") if x]
+            cache[key] = scene_feats(m, imgs, *(int(x) for x in key[0].split("x")), toks)
+        return cache[key]
+
+    feats_by_res = {}
+    round_feats(0, feats_by_res)
     sf.sync()
     info["feat_s"] = time.perf_counter() - t0 - _MODEL["ff_s"]
     cfg["_gt"], cfg["_match_eval"] = None, []
@@ -455,12 +489,10 @@ def refine_scene(files, pred, cfg):
     for rnd in range(cfg["rounds"]):
         t1 = time.perf_counter()
         res_r = per("res", rnd, str)
-        if res_r not in feats_by_res:
-            feats_by_res = {res_r: scene_feats(m, imgs, *(int(x) for x in res_r.split("x")), toks)}  # one resolution held at a time
+        feats_r = round_feats(rnd, feats_by_res)
         Hr, Wr = (int(x) for x in res_r.split("x"))
         nb = rp.select_neighbors(dep, R, t, Kt, per("nbr", rnd, int), 0.05, mode=cfg["nbr_mode"])
-        rs = cfg["stages"].split(";")  # per round, the last one repeats
-        obs = refine_pairs(m, feats_by_res[res_r], dep, R, t, Kt, nb, {**cfg, "stages": rs[min(rnd, len(rs) - 1)], "pts": per("pts", rnd, int)}, Hr, Wr)
+        obs = refine_pairs(m, feats_r, dep, R, t, Kt, nb, {**cfg, "stages": rs[min(rnd, len(rs) - 1)], "pts": per("pts", rnd, int)}, Hr, Wr)
         sf.sync()
         info["match_s"] += time.perf_counter() - t1
         if obs is None:
@@ -534,6 +566,11 @@ def refine_scene(files, pred, cfg):
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     cfg = dict(DEFAULTS)
+    preset = next((a.partition("=")[2] for a in sys.argv[3:] if a.startswith("preset=")), "")
+    if preset:
+        if preset not in PRESETS:
+            sys.exit(f"unknown preset {preset}, expected one of {list(PRESETS)}")
+        cfg.update(PRESETS[preset])
     for a in sys.argv[3:]:
         k, _, v = a.partition("=")
         if k not in DEFAULTS:

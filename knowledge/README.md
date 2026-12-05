@@ -2,7 +2,7 @@
 
 Read this first, before planning or running any experiment. One file per idea in [ideas/](ideas/), sorted by question
 rather than by session; the session reports (`results/pba/REPORT*.md` etc.) stay the long-form evidence and are cited
-by section. Updated 2026-11-25.
+by section. Updated 2026-12-05.
 
 - [evaluation.md](evaluation.md): scene sets, noise levels, timing conventions and evaluation pitfalls. Needed to read
   any number here.
@@ -79,6 +79,12 @@ wide round + the full round, no PBA) gives held-out SMALL **76.6**, BASE **78.7*
 BA after W2 lowers the pose AUC (its objective is biased near the true poses); on the depth only (cameras fixed) it
 keeps the pose and lifts held-out F1 (4 sets) SMALL 59.1 → **61.6**, BASE 66.0 → **68.3**, LARGE 73.7 → **74.8**,
 DéjàView 74.1 → **74.8** in 0.13 s.
+**All 81 pose scenes vs RoMa v2 + BA** (2026-12-05, 5090, `results/gmr/roma_compute.{png,md}`): DéjàView alone 58.7 →
+GMR W2 **80.4** at 8.7 s TTO (F1 67.7 → 73.5 with depth PBA) vs RoMa + BA 68.2-69.8 at 12.6-129 s for its four
+settings (turbo ≈ fast ≈ base ≈ precise, F1 67.6-68.4); DA3-SMALL 14.4 → **76.0** (F1 32.3 → 61.2) vs 62.7-64.5
+(F1 53.8-54.7). SMALL + GMR beats DéjàView + any RoMa setting on pose, not DéjàView alone on recon F1.
+**Sets from 2026-12-05:** the whole DA3 benchmark is the test set; development on DTU / 12-Scenes / ETH3D scenes outside
+it ([evaluation.md](evaluation.md), "Development and test sets").
 
 **Project question** ([matched-compute](ideas/matched-compute.md)): at matched time a model + photometric TTO now beats
 the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), and LARGE→GIANT on pose only.
@@ -161,7 +167,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
 | [gross-failures-and-reference-view](ideas/gross-failures-and-reference-view.md) | diagnosed | reference view decides gross failures; relocalisation broke more than it fixed |
 | [da3-reconditioning](ideas/da3-reconditioning.md) | rejected | re-running DA3 on refined cameras: not consistent after the hybrid; helps DTU Chamfer |
 | [track-ba](ideas/track-ba.md) | works, behind | RoMa + radial BA 54-57 dev at ~37 s; now below the photometric BA (Antonin) |
-| [fast-sparse-ba](ideas/fast-sparse-ba.md) | answered | own GPU LM BA (0.1-4 s, = pycolmap at 1/10-1/40 time); tracks decide: RoMa + BA held-out 67 / 68 / 70 (SMALL / BASE / LARGE) at ~36 s vs B′ 44 / 57 / 70 at ~1 s, NCC 57 (SMALL); SuperPoint + LightGlue 1-4 s but 46-49; skipping tracks buys 20-35x over dense tracks, 2-4x over keypoints |
+| [fast-sparse-ba](ideas/fast-sparse-ba.md) | answered | own GPU LM BA (0.1-4 s, = pycolmap at 1/10-1/40 time); tracks decide: RoMa + BA held-out 67 / 68 / 70 (SMALL / BASE / LARGE) at ~36 s vs B′ 44 / 57 / 70 at ~1 s, NCC 57 (SMALL); SuperPoint + LightGlue 1-4 s but 46-49; skipping tracks buys 20-35x over dense tracks, 2-4x over keypoints. All 81 scenes on the 5090 (12-05): RoMa's four settings within 2 AUC@3 (DéjàView 68-70, SMALL 63-65; turbo is the baseline), ETH3D scenes fail bimodally |
 | [ba-iterations](ideas/ba-iterations.md) | answered | pycolmap never converges; SMALL needs ~10-15 iterations, LARGE drifts after 2-3 (Antonin) |
 | [da3-failure-modes](ideas/da3-failure-modes.md) | analysed | smooth correlated pose error + gross failures; cameras cost more F1 than depth |
 | [views-scaling](ideas/views-scaling.md) | answered | saturates at 32-64 views; views trade worse than model size |

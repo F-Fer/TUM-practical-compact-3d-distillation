@@ -31,14 +31,22 @@ def covisible(pts, ext, K, hw, q, k):
     return set(np.argsort(-frac)[:k].tolist())
 
 
-def track_roma(image_files, pred, cfg, device):
-    """Same return values as track() in run_tto_ba.py: tracks [N, P, 2] in pixels, vis [N, P], points3d, colors, L."""
+def track_roma(image_files, pred, cfg, device, images=None):
+    """Same return values as track() in run_tto_ba.py: tracks [N, P, 2] in pixels, vis [N, P], points3d, colors, L.
+
+    images: optional [N, 3, h, w] float tensor in [0, 1], already decoded (any resolution: RoMa resizes internally and
+    its warps are in normalised coordinates), so that decoding stays outside the caller's timing. Default: decoded here
+    at the prediction's resolution (the behaviour before 2026-12-05)."""
     depth, conf, ext, K = pred["depth"], pred["conf"], pred["extrinsics"], pred["intrinsics"]
     N, H, W = depth.shape
     L = max(H, W)  # keeps the pixel coordinates in the frame BA expects
 
-    imgs = np.stack([cv2.resize(cv2.imread(str(f))[..., ::-1], (W, H), interpolation=cv2.INTER_AREA) for f in image_files])
-    images = torch.from_numpy(imgs).permute(0, 3, 1, 2).float() / 255
+    if images is None:
+        imgs = np.stack([cv2.resize(cv2.imread(str(f))[..., ::-1], (W, H), interpolation=cv2.INTER_AREA) for f in image_files])
+        images = torch.from_numpy(imgs).permute(0, 3, 1, 2).float() / 255
+    else:
+        small = images if images.shape[-2:] == (H, W) else F.interpolate(images, size=(H, W), mode="area")
+        imgs = (small.permute(0, 2, 3, 1).numpy() * 255).round().astype(np.uint8)  # point colours only
     points = unproject_depth_map_to_point_map(depth[..., None], ext, K)
 
     model = _roma(cfg["roma_setting"])

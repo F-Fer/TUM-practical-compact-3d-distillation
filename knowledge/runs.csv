@@ -2092,3 +2092,19 @@ DA3-SMALL,gmr/x_d3_r1s_f1c,other,dev,70.3,93.7,,,6.61,60.7,34.9,58.4,100.0,97.6,
 DA3-SMALL,gmr/x_f1c_r1s,other,dev,60.9,91.7,,,1.44,38.5,36.2,50.6,99.8,79.4,,,,,,2026-11-30,results/pba/runs/DA3-SMALL/gmr/x_f1c_r1s
 DA3-SMALL,gmr/x_f1c_r1s_d3,other,dev,69.3,92.7,,,6.10,53.4,35.3,59.9,100.0,97.8,,,,,,2026-11-30,results/pba/runs/DA3-SMALL/gmr/x_f1c_r1s_d3
 DA3-SMALL,gmr/x_f1c_r1s_f1c,other,dev,68.3,92.7,,,6.61,48.4,35.0,60.5,100.0,97.6,,,,,,2026-11-30,results/pba/runs/DA3-SMALL/gmr/x_f1c_r1s_f1c
+DA3-SMALL,gmr/a_d3_w2,other,full,76.0,94.1,58.3,hiroom+7scenes+scannetpp+eth3d,8.66,84.9,26.6,83.1,100.0,85.4,62.2,42.8,57.0,71.3,,2026-12-05,results/pba/runs/DA3-SMALL/gmr/a_d3_w2
+DA3-SMALL,gmr/a_d3_w2_pd,pba,full,76.0,94.1,61.2,hiroom+7scenes+scannetpp+eth3d,0.12,84.9,26.6,83.1,100.0,85.4,68.5,43.9,58.1,74.3,iters=25 poses=False focal=none radial=False,2026-12-05,results/pba/runs/DA3-SMALL/gmr/a_d3_w2_pd
+DA3-SMALL,roma/base_q8,track,full,64.4,90.5,54.7,hiroom+7scenes+scannetpp+eth3d,26.05,70.1,26.9,71.3,100.0,53.4,58.4,46.7,51.3,62.6,,2026-12-05,results/pba/runs/DA3-SMALL/roma/base_q8
+DA3-SMALL,roma/fast_q8,track,full,64.5,90.5,53.8,hiroom+7scenes+scannetpp+eth3d,17.91,68.8,27.2,73.6,100.0,53.1,55.6,44.5,52.2,62.8,,2026-12-05,results/pba/runs/DA3-SMALL/roma/fast_q8
+DA3-SMALL,roma/precise_q8,track,full,64.0,90.1,53.8,hiroom+7scenes+scannetpp+eth3d,128.24,68.3,27.0,70.0,100.0,54.5,55.5,44.7,51.3,63.5,,2026-12-05,results/pba/runs/DA3-SMALL/roma/precise_q8
+DA3-SMALL,roma/turbo_q8,track,full,62.7,91.2,54.6,hiroom+7scenes+scannetpp+eth3d,12.05,66.1,27.0,72.7,99.9,47.9,56.4,44.4,52.8,64.8,,2026-12-05,results/pba/runs/DA3-SMALL/roma/turbo_q8
+dvlt,gmr/a_d3_w2,other,full,80.4,96.5,73.2,hiroom+7scenes+scannetpp+eth3d,8.64,87.9,27.6,95.9,100.0,90.7,85.6,49.9,76.7,80.6,,2026-12-05,results/pba/runs/dvlt/gmr/a_d3_w2
+dvlt,gmr/a_d3_w2_pd,pba,full,80.4,96.5,73.5,hiroom+7scenes+scannetpp+eth3d,0.13,87.9,27.6,95.9,100.0,90.7,84.6,52.4,74.6,82.4,iters=25 poses=False focal=none radial=False,2026-12-05,results/pba/runs/dvlt/gmr/a_d3_w2_pd
+dvlt,roma/base_q8,track,full,69.3,93.9,68.4,hiroom+7scenes+scannetpp+eth3d,26.31,74.4,27.1,84.1,100.0,61.1,78.6,47.9,72.5,74.8,,2026-12-05,results/pba/runs/dvlt/roma/base_q8
+dvlt,roma/base_r0,track,0/0/0/0/11,59.7,90.6,,,16.09,,,,,59.7,,,,,,2026-12-05,results/pba/runs/dvlt/roma/base_r0
+dvlt,roma/fast_q8,track,full,69.1,93.4,68.4,hiroom+7scenes+scannetpp+eth3d,17.88,73.7,27.6,83.5,100.0,60.5,77.4,48.5,72.7,74.9,,2026-12-05,results/pba/runs/dvlt/roma/fast_q8
+dvlt,roma/fast_r0,track,0/0/0/0/11,59.6,90.7,,,11.09,,,,,59.6,,,,,,2026-12-05,results/pba/runs/dvlt/roma/fast_r0
+dvlt,roma/precise_q8,track,full,68.2,93.6,67.6,hiroom+7scenes+scannetpp+eth3d,128.29,73.2,27.1,83.9,100.0,57.0,77.2,46.8,72.3,73.9,,2026-12-05,results/pba/runs/dvlt/roma/precise_q8
+dvlt,roma/turbo_q8,track,full,69.8,94.6,68.4,hiroom+7scenes+scannetpp+eth3d,12.51,70.4,27.6,81.7,100.0,69.4,75.8,48.8,72.1,77.1,,2026-12-05,results/pba/runs/dvlt/roma/turbo_q8
+dvlt,roma/turbo_r0,track,0/0/0/0/11,63.2,94.0,,,7.34,,,,,63.2,,,,,,2026-12-05,results/pba/runs/dvlt/roma/turbo_r0
+dvlt,roma/precise_r0,track,0/0/0/0/11,60.5,90.8,,,79.45,,,,,60.5,,,,,,2026-12-05,results/pba/runs/dvlt/roma/precise_r0

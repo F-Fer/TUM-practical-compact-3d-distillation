@@ -63,7 +63,8 @@ DEFAULTS = {
     "refine_focal": 1,
     "prior": 0.0,  # weight of a prior on DA3's poses (rotation per rad, translation per camera spread), 0 = off
     "depth_fit": "frame",  # frame | scene
-    "roma_setting": "turbo",
+    "roma_setting": "turbo",  # turbo (320 px) | fast (512) | base (640) | precise (800 + 1280 refinement, bidirectional)
+    "roma_res": 0,  # longest side of the images given to RoMa (native size, downscaled to this); 0 = prediction resolution
     "query_frames": 8,
     "max_query_pts": 4096,
     "vis_thresh": 0.5,
@@ -486,6 +487,16 @@ def load_images(files, H, W):
     return torch.from_numpy(imgs).permute(0, 3, 1, 2).float().div(255)
 
 
+def load_images_max(files, H, W, max_side):
+    """Images at their native size, downscaled (never upscaled) so that the longest side is at most max_side, all to the
+    same size: the native size scaled like the prediction's (H, W), so that normalised coordinates agree with it."""
+    h0, w0 = cv2.imread(str(files[0])).shape[:2]
+    s = min(1.0, max_side / max(h0, w0))
+    h, w = max(round(h0 * s), H), max(round(w0 * s), W)
+    imgs = np.stack([cv2.resize(cv2.imread(str(f))[..., ::-1], (w, h), interpolation=cv2.INTER_AREA) for f in files])
+    return torch.from_numpy(imgs).permute(0, 3, 1, 2).float().div(255)
+
+
 _WARM = set()
 
 
@@ -514,6 +525,9 @@ def refine_scene(files, pred, cfg):
     depth, ext, K = pred["depth"].astype(np.float32), pred["extrinsics"][:, :3].astype(np.float64), pred["intrinsics"].astype(np.float64)
     N, H, W = depth.shape
     imgs = load_images(files, H, W)  # decoding not timed
+    rimgs = None
+    if cfg["feat"] == "roma":  # RoMa's input, also decoded before the timer (it was decoded inside track_roma before 2026-12-05)
+        rimgs = load_images_max(files, H, W, cfg["roma_res"]) if cfg["roma_res"] else imgs
     torch.manual_seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     warm_up(imgs, cfg)
@@ -534,7 +548,7 @@ def refine_scene(files, pred, cfg):
             tracks, vis = c["tracks"], c["vis"]
             t0 -= float(c["match_s"])
         else:
-            tracks, vis, _, _, _ = track_roma(files, pred, rcfg, torch.device(dev))
+            tracks, vis, _, _, _ = track_roma(files, pred, rcfg, torch.device(dev), images=rimgs)
         sync()
         info["feat_s"] = 0.0
         info["match_s"] = time.perf_counter() - t0

@@ -49,6 +49,7 @@ from depth_anything_3.api import DepthAnything3  # noqa: E402
 
 import baselines  # noqa: E402
 import da3_lowmem  # noqa: E402
+import dev_datasets  # noqa: E402,F401  registers the development set (dev_dtu, dev_eth3d, dev_12scenes)
 
 # Keeps the backbone's output layers in CPU memory (bit-identical outputs); without it
 # DA3-LARGE-1.1 runs out of memory on 10 GB, see da3_lowmem.py. DA3_LOWMEM=0 skips it: the CPU round trips
