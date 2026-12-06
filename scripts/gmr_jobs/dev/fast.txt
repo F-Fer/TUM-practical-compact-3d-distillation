@@ -1,0 +1,28 @@
+# Fast direction (2026-12-05), DéjàView dev: turbo (one round 240x320, 6 nbr, 1024 pts, 4@2,4,4,2, 15 it) and cheaper
+# variants of it, all with 16 source frames per refiner call; then pre-alignment by photometric (B') or VGG
+# feature-metric BA before turbo (the time of such a version = the pba run's + the gmr run's)
+f_turbo gmr preset=turbo src_batch=16
+f_t_n4 gmr preset=turbo src_batch=16 nbr=4
+f_t_p512 gmr preset=turbo src_batch=16 pts=512
+f_t_it8 gmr preset=turbo src_batch=16 iters=8
+f_t_s3 gmr preset=turbo src_batch=16 stages=4@2,4,2
+f_t_s2 gmr preset=turbo src_batch=16 stages=4@2,4
+f_t_wide gmr preset=turbo src_batch=16 stages=4@4,4@2,4,2
+f_t_192 gmr preset=turbo src_batch=16 res=192x256
+f_t_288 gmr preset=turbo src_batch=16 res=288x384
+f_w2r1 gmr src_batch=16 rounds=1 res=240x320 nbr=6 pts=512 stages=4@4,4@2,4,4,2 iters=15 loss_scale=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt
+f_bp pba iters=25
+f_bp_turbo gmr preset=turbo src_batch=16 from=f_bp
+f_vgg pba features=vgg iters=25
+f_vgg_turbo gmr preset=turbo src_batch=16 from=f_vgg
+f_t_pw3 gmr preset=turbo src_batch=16 prec_w=3
+# every 2nd frame a source (half the pairs); with 8 neighbours each to keep the coverage
+f_t_e2 gmr preset=turbo src_batch=16 src_every=2
+f_t_e2n8 gmr preset=turbo src_batch=16 src_every=2 nbr=8
+# combinations (appended while 5270 ran): the savings that kept the accuracy (3 stages, 512 points) at 240 / 288 / 384 px
+f_s3p5 gmr preset=turbo src_batch=16 stages=4@2,4,2 pts=512
+f_m288 gmr preset=turbo src_batch=16 res=288x384 stages=4@2,4,2 pts=512
+f_m384 gmr preset=turbo src_batch=16 res=384x512 stages=4@2,4,2 pts=512
+# every 2nd frame a source + 3 stages + 512 points (the cheapest combination), at 240 and 288 px; src_batch=1 (faster than batched)
+f_e2s3 gmr preset=turbo stages=4@2,4,2 pts=512 src_every=2
+f_e2s3_288 gmr preset=turbo res=288x384 stages=4@2,4,2 pts=512 src_every=2

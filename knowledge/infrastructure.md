@@ -21,14 +21,37 @@ Things that cost time once. CLAUDE.md has the setup; this is what went wrong in 
 - SLURM's start estimates use the 6 h limits and are far too late. Other groups' jobs may need 56 GB on a node: pin
   short CPU workers to nodes whose running task won't end soon (`sacct -a --name=<job>` gives typical lengths).
 - `tail -F` misses NFS-written job logs; poll instead.
+- **Wait loops that match themselves** (2026-11-28): `while pgrep -f 'prog.py.*dir'; do ...` inside a tmux/bash command
+  finds its own shell (the pattern is part of its command line) and never ends; `tmux has-session -t name` matches
+  session names by prefix, so a watcher session called `name_mark` keeps finding itself. Both left a download marker
+  unwritten, and a `--follow` states job then held a GPU node idle for an hour. Wait on a PID (`while kill -0 $pid`) or
+  write the marker at the end of the producing command itself (`cmd && touch DONE`).
+- Our account's fair-share priority drops after a day of heavy use: a node our job frees goes to other groups first.
+  Order our own pending jobs with `scontrol update jobid=<id> nice=<n>` (raising nice only), chain dependent jobs with
+  `--dependency=afterany:<id>` instead of jobs that wait inside an allocation.
 
 ## Disks and memory
 
+- **`/scratch/vc17` is shared and other users fill it in bursts** (2026-11-28: 0 bytes free at 22:00 and again at
+  22:27, 105 GB free in between, ours ~470 GB of 1.2 TB). Every job writing there died: the `grep` that filters a
+  job's output into its log exits on ENOSPC and the next print kills the Python process with a broken pipe, and
+  `torch.save` over NFS left **0-byte checkpoints without raising**, which `os.replace` then put over the good one (W3
+  lost 37 min). Since then the GMR working dirs (`workspace/tto/<model>/gmr`: runs, `ft/` checkpoints, `logs/`) live on
+  `/cluster/vc17/pr26rb00/tto/<model>/gmr` (HDD, 6 TB free) behind symlinks, `gmr_train2.py` keeps the previous
+  checkpoint when a save fails or is empty and ignores failed log writes, and scoring runs use `save=0` except W2. The
+  Claude Code temp dir is on the same disk: when it is full, tool output is lost (write to `/rhome` and read that).
+  `index_runs.py` doesn't follow symlinks: index the gmr runs explicitly.
 - **`/scratch/vc17` fills up.** A dev run with predictions is ~2 GB; one night of runs wrote 391 GB and filled the disk
   (2026-11-06), and it was at 100 % again on 2026-11-09 (711 GiB of old PBA predictions deleted). Use `save=false` for
   sweeps, delete `model_results/` after scoring (`score_clean.sh`), keep metrics. Scratch is auto-deleted after 30 days
   untouched: copy the metrics of runs worth keeping to `results/pba/runs/<model>/<run>/` (local, not in git) and
   re-run `scripts/index_runs.py`.
+- **The 30-day scratch cleanup also deletes code caches that are in use** (2026-12-06 03:31): it removed every `.py`
+  of the torch hub repo `.cache/torch/hub/facebookresearch_dinov3_<commit>` (DINOv3, built by `RoMaV2()`, so every GMR
+  and RoMa run failed with `FileNotFoundError: .../hubconf.py`). Python imports such a repo from its `__pycache__`
+  `.pyc` files and only stats the sources, which doesn't count as use. Restored by downloading the same commit from
+  GitHub (`github.com/facebookresearch/dinov3/archive/<commit>.zip`) into the hub dir (the emptied copy is kept as
+  `*.cleaned_20261206`). It will expire again ~2027-01-05; check `$SCRATCH/EXPIRING_SOON.txt` for `.cache/` entries.
 - Antonin's runs in `workspace/tto/` (`ba_fast_it*`, `time_*`, `roma_turbo_q4`, `workspace/ba_iters`, `dvlt*`) are his:
   don't delete them in a cleanup.
 - ETH3D recon fusion of the full set needs up to ~58 GB RAM (one fusion worker); the 3 dev scenes ≤ 15 GB. View-subset

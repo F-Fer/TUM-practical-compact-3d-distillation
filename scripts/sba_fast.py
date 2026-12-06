@@ -34,7 +34,7 @@ from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from depth_anything_3.bench.evaluator import Evaluator  # noqa: E402
-from depth_anything_3.bench.utils import compute_pose  # noqa: E402
+from depth_anything_3.bench.utils import align_to_first_camera, compute_pose, se3_to_relative_pose_error  # noqa: E402
 from depth_anything_3.utils.geometry import as_homogeneous  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -59,11 +59,13 @@ DEFAULTS = {
     "iters": 25,  # LM iterations
     "lam": 1e-4,
     "loss_scale": 0.5,  # Cauchy scale in px (prediction resolution)
-    "radial": 1,  # 1 = one shared radial coefficient
+    "radial": 1,  # 1 = one shared radial coefficient, 2 = two (k r^2 + k2 r^4)
+    "refine_pp": 0,  # 1 = the shared principal point is refined too
     "refine_focal": 1,
     "prior": 0.0,  # weight of a prior on DA3's poses (rotation per rad, translation per camera spread), 0 = off
     "depth_fit": "frame",  # frame | scene
-    "roma_setting": "turbo",
+    "roma_setting": "turbo",  # turbo (320 px) | fast (512) | base (640) | precise (800 + 1280 refinement, bidirectional)
+    "roma_res": 0,  # longest side of the images given to RoMa (native size, downscaled to this); 0 = prediction resolution
     "query_frames": 8,
     "max_query_pts": 4096,
     "vis_thresh": 0.5,
@@ -304,17 +306,22 @@ def mm_split(A, B):
 
 
 class BA:
-    """Reprojection BA: poses R, t [N] (frame 0 fixed), shared focal f and radial k, points X [P]; obs (img, pt, uv)."""
+    """Reprojection BA: poses R, t [N] (frame 0 fixed), shared focal f and radial k, points X [P]; obs (img, pt, uv).
+    Optional shared intrinsics (off by default, so the default problem is unchanged): a second radial coefficient k2
+    (cfg radial=2: u = f x (1 + k r^2 + k2 r^4) + cx) and the principal point (cfg refine_pp=1)."""
 
-    def __init__(self, R, t, f, k, cx, cy, X, img, pt, uv, cfg):
+    def __init__(self, R, t, f, k, cx, cy, X, img, pt, uv, cfg, k2=0.0):
         dt = getattr(torch, cfg["dtype"])
         self.dt = dt
         self.R, self.t, self.X = R.to(dt), t.to(dt), X.to(dt)
         self.f, self.k = torch.tensor(float(f), dtype=dt, device="cuda"), torch.tensor(float(k), dtype=dt, device="cuda")
-        self.cx, self.cy = float(cx), float(cy)
+        self.k2 = torch.tensor(float(k2), dtype=dt, device="cuda")
+        self.cx, self.cy = torch.tensor(float(cx), dtype=dt, device="cuda"), torch.tensor(float(cy), dtype=dt, device="cuda")
         self.img, self.pt, self.uv = img, pt, uv.to(dt)
         self.a = cfg["loss_scale"]
         self.radial, self.refine_focal = bool(cfg["radial"]), bool(cfg["refine_focal"])
+        self.radial2, self.refine_pp = int(cfg["radial"]) >= 2, bool(cfg.get("refine_pp", 0))
+        self.ni = 2 + int(self.radial2) + 2 * int(self.refine_pp)  # shared intrinsics: f, k[, k2][, cx, cy]
         self.N, self.P = len(R), len(X)
         self.prior = cfg["prior"]
         self.R0, self.t0 = self.R.clone(), self.t.clone()
@@ -324,19 +331,29 @@ class BA:
         self.counts = torch.bincount(pt, minlength=self.P)
         self.img_order = torch.argsort(img, stable=True)
         self.img_counts = torch.bincount(img, minlength=self.N)
+        self.S = None  # optional [M, 2, 2] whitening per observation (residual and Jacobian rows: S r, S J; gmr_ba prec_w)
 
-    def residuals(self, R=None, t=None, f=None, k=None, X=None):
+    def residuals(self, R=None, t=None, f=None, k=None, X=None, k2=None, cx=None, cy=None):
         R = self.R if R is None else R
         t = self.t if t is None else t
         f = self.f if f is None else f
         k = self.k if k is None else k
         X = self.X if X is None else X
+        k2 = self.k2 if k2 is None else k2
+        cx = self.cx if cx is None else cx
+        cy = self.cy if cy is None else cy
         Xc = (R[self.img] * X[self.pt][:, None, :]).sum(-1) + t[self.img]
         z = Xc[:, 2]
         z = torch.where(z.abs() < 1e-6, torch.full_like(z, 1e-6), z)  # no clamp to positive: points behind a camera keep finite Jacobians (as ba_lm.py)
         x, y = Xc[:, 0] / z, Xc[:, 1] / z
-        rad = 1 + k * (x * x + y * y)
-        return torch.stack([f * x * rad + self.cx, f * y * rad + self.cy], -1) - self.uv, Xc, x, y, rad, z
+        r2 = x * x + y * y
+        rad = 1 + k * r2
+        if self.radial2:
+            rad = rad + k2 * r2 * r2
+        res = torch.stack([f * x * rad + cx, f * y * rad + cy], -1) - self.uv
+        if self.S is not None:
+            res = (self.S * res[:, None, :]).sum(-1)
+        return res, Xc, x, y, rad, z
 
     def cost(self, r):
         sq = (r * r).sum(-1)
@@ -371,9 +388,10 @@ class BA:
         cost = cost + self.prior_cost()
         f, k = self.f, self.k
         r2 = x * x + y * y
-        dxr_dx = rad + 2 * k * x * x
-        dxr_dy = 2 * k * x * y
-        dyr_dy = rad + 2 * k * y * y
+        kk = k + 2 * self.k2 * r2 if self.radial2 else k  # d rad / d(r^2)
+        dxr_dx = rad + 2 * kk * x * x
+        dxr_dy = 2 * kk * x * y
+        dyr_dy = rad + 2 * kk * y * y
         iz = 1 / z
         A = torch.stack([f * dxr_dx, f * dxr_dy, f * dxr_dy, f * dyr_dy], -1).view(M, 2, 2)
         Bm = torch.zeros(M, 2, 3, dtype=self.dt, device="cuda")
@@ -383,18 +401,28 @@ class BA:
         Jpose = torch.cat([-sbmm(Jxc, skew(RX)), Jxc], -1)  # rotation (left increment), translation
         Jf = torch.stack([x * rad, y * rad], -1) * float(self.refine_focal)
         Jk = torch.stack([f * x * r2, f * y * r2], -1) * float(self.radial)
-        Jc = torch.cat([Jpose, Jf[:, :, None], Jk[:, :, None]], -1)  # [M, 2, 8], per-observation products in self.dt,
+        cols = [Jpose, Jf[:, :, None], Jk[:, :, None]]
+        if self.radial2:
+            cols.append(torch.stack([f * x * r2 * r2, f * y * r2 * r2], -1)[:, :, None])
+        if self.refine_pp:
+            one, zero = torch.ones_like(x), torch.zeros_like(x)
+            cols += [torch.stack([one, zero], -1)[:, :, None], torch.stack([zero, one], -1)[:, :, None]]
+        ni = self.ni
+        nc = 6 + ni
+        Jc = torch.cat(cols, -1)  # [M, 2, 6 + ni] (8 by default), per-observation products in self.dt,
         Jx = sbmm(Jxc, self.R[img])  # [M, 2, 3]                                sums in float64
+        if self.S is not None:
+            Jc, Jx = sbmm(self.S, Jc), sbmm(self.S, Jx)
         rd, wd = r, w
         JcW = Jc.transpose(1, 2) * wd[:, None, None]  # [M, 8, 2]
         # camera blocks, summed per image
         io, ic = self.img_order, self.img_counts
-        Himg = torch.segment_reduce(sbmm(JcW, Jc)[io].reshape(M, 64).to(dd), "sum", lengths=ic).view(N, 8, 8)
-        gimg = torch.segment_reduce(sbmm(JcW, rd[:, :, None])[io].reshape(M, 8).to(dd), "sum", lengths=ic)
-        D = 6 * (N - 1) + 2
+        Himg = torch.segment_reduce(sbmm(JcW, Jc)[io].reshape(M, nc * nc).to(dd), "sum", lengths=ic).view(N, nc, nc)
+        gimg = torch.segment_reduce(sbmm(JcW, rd[:, :, None])[io].reshape(M, nc).to(dd), "sum", lengths=ic)
+        D = 6 * (N - 1) + ni
         Hcc = torch.zeros(D, D, dtype=dd, device="cuda")
         r6 = (6 * torch.arange(N - 1, device="cuda"))[:, None] + torch.arange(6, device="cuda")[None]  # rows of images 1..N-1
-        ri = torch.tensor([D - 2, D - 1], device="cuda")
+        ri = torch.arange(D - ni, D, device="cuda")
         Hcc[r6[:, :, None], r6[:, None, :]] = Himg[1:, :6, :6]
         Hcc[r6[:, :, None], ri[None, None, :]] = Himg[1:, :6, 6:]
         Hcc[ri[None, :, None], r6[:, None, :]] = Himg[1:, 6:, :6]
@@ -421,7 +449,7 @@ class BA:
         eps = 1e-12
         Vd = V + lam * torch.diag_embed(torch.diagonal(V, dim1=1, dim2=2).clamp_min(eps)) + 1e-9 * torch.eye(3, dtype=dd, device="cuda")
         Vinv = torch.linalg.inv(Vd)
-        Wi_all = torch.segment_reduce(Wb[po][:, 6:, :].reshape(M, 6), "sum", lengths=pc).view(P, 2, 3)  # intrinsics rows per point
+        Wi_all = torch.segment_reduce(Wb[po][:, 6:, :].reshape(M, 3 * ni), "sum", lengths=pc).view(P, ni, 3)  # intrinsics rows per point
         nz = img != 0
         Pc = max(1, int(6.0e7 // (3 * D)))  # points per dense chunk (~0.5 GB per float64 block)
 
@@ -453,23 +481,28 @@ class BA:
         dp = -torch.einsum("pij,pj->pi", Vinv, gp + WTdc)
         dpose = torch.zeros(N, 6, dtype=dd, device="cuda")
         dpose[1:] = dc[: 6 * (N - 1)].view(N - 1, 6)
-        dcam = torch.cat([dpose[img], dc[D - 2:].expand(M, 2)], 1).to(self.dt)  # [M, 8]
+        dcam = torch.cat([dpose[img], dc[D - ni:].expand(M, ni)], 1).to(self.dt)  # [M, 6 + ni]
         lin = rd + (Jc * dcam[:, None, :]).sum(-1) + (Jx * dp[pt].to(self.dt)[:, None, :]).sum(-1)
         pred = 0.5 * (wd * ((rd * rd).sum(-1) - (lin * lin).sum(-1))).sum(dtype=dd)
-        return cost, dpose.to(self.dt), dc[D - 2].to(self.dt), dc[D - 1].to(self.dt), dp.to(self.dt), pred
+        return cost, dpose.to(self.dt), dc[D - ni:].to(self.dt), dp.to(self.dt), pred
 
     def solve(self, iters, lam):
         hist = []
         nu = 2.0
         for it in range(iters):
-            cost, pose_d, df, dk, dp, pred = self.step(lam)
+            cost, pose_d, di, dp, pred = self.step(lam)
             # the rotation increment is applied about the camera centre frame: R <- exp(w) R, t <- t + dt (as ba_lm.py)
-            new = dict(R=rodrigues(pose_d[:, :3]) @ self.R, t=self.t + pose_d[:, 3:], f=self.f + df, k=self.k + dk, X=self.X + dp)
+            new = dict(R=rodrigues(pose_d[:, :3]) @ self.R, t=self.t + pose_d[:, 3:], f=self.f + di[0], k=self.k + di[1], X=self.X + dp)
+            if self.radial2:
+                new["k2"] = self.k2 + di[2]
+            if self.refine_pp:
+                new["cx"], new["cy"] = self.cx + di[-2], self.cy + di[-1]
             cn = self.total(**new)
             ratio = float(cost - cn) / max(float(pred), 1e-30)
             ok = bool(cn < cost) and ratio > 0
             if ok:
-                self.R, self.t, self.f, self.k, self.X = new["R"], new["t"], new["f"], new["k"], new["X"]
+                for key, v in new.items():
+                    setattr(self, key, v)
                 lam = max(lam * max(1 / 3, 1 - (2 * ratio - 1) ** 3), 1e-12)
                 nu = 2.0
             else:
@@ -481,8 +514,29 @@ class BA:
 
 # ------------------------------------------------------------------ scene
 
+def pose_metrics(ext, gte):
+    """The evaluator's pose metrics (compute_pose: auc03 / 05 / 15 / 30 on 1-degree bins) plus auc01: the same pair errors
+    (max of rotation / translation angle) on 0.1-degree bins up to 1 degree, for sets where AUC@3 saturates (DTU)."""
+    pred = torch.from_numpy(as_homogeneous(np.asarray(ext)[:, :3]))
+    out = compute_pose(pred, gte)
+    r, t = se3_to_relative_pose_error(align_to_first_camera(pred), align_to_first_camera(gte), len(pred))
+    e = np.maximum(r.cpu().numpy(), t.cpu().numpy())
+    out["auc01"] = float(np.mean([(e < x).mean() for x in np.arange(1, 11) / 10]))
+    return out
+
+
 def load_images(files, H, W):
     imgs = np.stack([cv2.resize(cv2.imread(str(f))[..., ::-1], (W, H), interpolation=cv2.INTER_AREA) for f in files])
+    return torch.from_numpy(imgs).permute(0, 3, 1, 2).float().div(255)
+
+
+def load_images_max(files, H, W, max_side):
+    """Images at their native size, downscaled (never upscaled) so that the longest side is at most max_side, all to the
+    same size: the native size scaled like the prediction's (H, W), so that normalised coordinates agree with it."""
+    h0, w0 = cv2.imread(str(files[0])).shape[:2]
+    s = min(1.0, max_side / max(h0, w0))
+    h, w = max(round(h0 * s), H), max(round(w0 * s), W)
+    imgs = np.stack([cv2.resize(cv2.imread(str(f))[..., ::-1], (w, h), interpolation=cv2.INTER_AREA) for f in files])
     return torch.from_numpy(imgs).permute(0, 3, 1, 2).float().div(255)
 
 
@@ -514,6 +568,9 @@ def refine_scene(files, pred, cfg):
     depth, ext, K = pred["depth"].astype(np.float32), pred["extrinsics"][:, :3].astype(np.float64), pred["intrinsics"].astype(np.float64)
     N, H, W = depth.shape
     imgs = load_images(files, H, W)  # decoding not timed
+    rimgs = None
+    if cfg["feat"] == "roma":  # RoMa's input, also decoded before the timer (it was decoded inside track_roma before 2026-12-05)
+        rimgs = load_images_max(files, H, W, cfg["roma_res"]) if cfg["roma_res"] else imgs
     torch.manual_seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     warm_up(imgs, cfg)
@@ -534,7 +591,7 @@ def refine_scene(files, pred, cfg):
             tracks, vis = c["tracks"], c["vis"]
             t0 -= float(c["match_s"])
         else:
-            tracks, vis, _, _, _ = track_roma(files, pred, rcfg, torch.device(dev))
+            tracks, vis, _, _, _ = track_roma(files, pred, rcfg, torch.device(dev), images=rimgs)
         sync()
         info["feat_s"] = 0.0
         info["match_s"] = time.perf_counter() - t0
@@ -591,7 +648,8 @@ def refine_scene(files, pred, cfg):
     sync()
     info["ba_s"] = time.perf_counter() - t2
     info["opt_s"] = time.perf_counter() - t0
-    info.update(ba=1, cost0=c0, cost=hist[-1][0] if hist else c0, focal=float(ba.f), radial=float(ba.k), focal0=f0,
+    info.update(ba=1, cost0=c0, cost=hist[-1][0] if hist else c0, focal=float(ba.f), radial=float(ba.k), radial2=float(ba.k2), focal0=f0,
+                cx=float(ba.cx), cy=float(ba.cy),
                 n_accept=sum(h[1] for h in hist))
     R, t = ba.R.double().cpu().numpy(), ba.t.double().cpu().numpy()
     ext_new = np.concatenate([R, t[:, :, None]], 2).astype(np.float32)
@@ -650,8 +708,8 @@ def main():
                 np.savez(os.path.join(o, "mini_npz", "results.npz"), depth=depth, conf=pred["conf"], extrinsics=ext, intrinsics=K)
                 shutil.copy(os.path.join(ex, "gt_meta.npz"), os.path.join(o, "gt_meta.npz"))
             gte = torch.from_numpy(as_homogeneous(gt["extrinsics"]))
-            pose = compute_pose(torch.from_numpy(as_homogeneous(np.asarray(ext)[:, :3])), gte)
-            pose0 = compute_pose(torch.from_numpy(as_homogeneous(pred["extrinsics"][:, :3])), gte)
+            pose = pose_metrics(ext, gte)
+            pose0 = pose_metrics(pred["extrinsics"], gte)
             metrics[scene] = Evaluator._to_float_dict({**pose, **{f"{k}_init": v for k, v in pose0.items()}, **info})
             Evaluator._dump_json(mp, {**metrics, "mean": Evaluator._mean_of_dicts(metrics.values())})
             m = metrics[scene]

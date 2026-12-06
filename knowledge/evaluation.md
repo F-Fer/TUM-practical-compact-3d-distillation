@@ -1,8 +1,36 @@
 # Evaluation: sets, noise, conventions and pitfalls
 
-Read this before comparing any two numbers. Updated 2026-11-10.
+Read this before comparing any two numbers. Updated 2026-12-05.
 
-## Scene sets
+## Development and test sets (from 2026-12-05)
+
+For the paper the whole DA3 benchmark is the **test set** (all 81 pose scenes, recon on its four sets). The old dev /
+held-out split below stays only to read the older numbers. Development now uses scenes the benchmark doesn't contain,
+loaded by the benchmark's own dataset classes (`scripts/dev_datasets.py`, registered by `run_bench.py`; data
+`workspace/benchmark_dataset/dev` → `/cluster/vc17/pr26rb00/dev_dataset`, fetched by `scripts/devset/download.sh`,
+scene lists `scripts/devset/scenes.py`; feed-forward predictions in `workspace/evaluation_dev/<model>/` from
+`scripts/devset/predict.sh`, same layout as `workspace/evaluation`, so `sba_fast.py` / `gmr_ba.py` take it as source with
+`datasets=dev_dtu,dev_12scenes,dev_eth3d subset=all`; `sba_sum.py` switches its columns to the dev sets):
+
+| set | stands in for | scenes | DéjàView alone AUC@3 / @30 | DA3-SMALL alone |
+|---|---|---|---|---|
+| `dev_dtu` | DTU-64 | 8 DTU scans not in DA3-BENCH (scan5, 22, 27, 38, 41, 52, 91, 109), 49 views, fetched from `Rectified.zip` by HTTP range requests (`fetch_dtu.py`, 0.9 GB instead of 130) | 86.9 / 98.7 (DTU-64: 79.5) | 26.5 / 89.9 (30.7) |
+| `dev_12scenes` | 7-Scenes | 12-Scenes, all 12 rooms, the first scan of each (158-1053 frames → 100, the evaluator's seed) | 10.2 / 79.9 (7-Scenes: 29.7 / 88.1) | 1.0 / 31.9 (14.6 / 78.2) |
+| `dev_eth3d` | ETH3D | the 12 high-res multi-view *test* scenes (public poses, hidden scans; pose only; distorted DSLR images as in the benchmark, extracted with `uvx py7zr`) | 46.6 / 91.4 (ETH3D: 35.9) | 7.0 / 50.2 |
+
+- 12-Scenes GT checked: depth reprojected between frames with the poses agrees to 0.3-0.8 %; frames without an alignment
+  are written as `-1.#INF` (`np.loadtxt` reads `#` as a comment and returns 4 numbers). It is harder than 7-Scenes for
+  DA3-SMALL (median pair rotation error 5-18° vs 2-4°; close-up views at ~0.5-0.7 m); DéjàView's pair errors are near
+  its 7-Scenes level. Its GT is a global BA (BundleFusion), not KinectFusion, so unlike 7-Scenes it may reward TTO.
+- **12-Scenes (like 7-Scenes) can't rank precise TTO**: its GT is depth-SLAM, so every method from DéjàView alone (10.2)
+  to the best GMR (10.7) stays at ~10 AUC@3 and ~80 AUC@30, and 7-Scenes sits at 26-27 for every TTO on the benchmark.
+  Brachmann et al. (ICCV 2021, "On the limits of pseudo ground truth in visual camera re-localisation") show the
+  depth-SLAM pseudo-GT of 7-Scenes / 12-Scenes is itself off by a few cm / degrees against SfM pseudo-GT. Use it only as
+  a guard against breaking indoor scenes; rank precision on DTU AUC@1 (0.1° bins up to 1°) and ETH3D AUC@3 / AUC@1.
+- Missing: a HiRoom and a ScanNet++ counterpart (ScanNet++ needs an access request; Hypersim test / Replica for HiRoom),
+  and recon (the dev sets are pose-only).
+
+## Scene sets (until 2026-12-04)
 
 | set | scenes (HiRoom / 7-Scenes / ScanNet++ / DTU-64 / ETH3D) | use |
 |---|---|---|
@@ -35,6 +63,8 @@ Read this before comparing any two numbers. Updated 2026-11-10.
 | dev F1 mean, over seeds | ±0.5 to ±1 (HiRoom F1 alone ±2) | REPORT3 §0, ablations 2026-11-02 |
 | held-out AUC@3 mean, one seed | roughly ±0.5 | REPORT5 §9 |
 | a single scene | several points | the optimisation is chaotic (below) |
+| GMR W2 (`gmr_ba.py`), dev AUC@3 mean over the point-sampling seed | 70.8 to 72.8 (seeds 0-2, refiner `d3`; HiRoom 64.8 to 71.5), 69.7 to 69.8 for `w3f`: refiners within ~1.5 on dev are a tie, compare on the match benchmark (`gmr_eval.py`) and held-out | 2026-11-29, `gmr/t_d3_w2_s*` (knowledge/ideas/guided-match-refinement.md) |
+| RoMa + BA (`sba_fast.py feat=roma`), single ETH3D scenes | bimodal: delivery_area 5 or 50-54, terrains 13-18 or 85, courtyard 19.5 or 85-90 AUC@3 between RoMa settings / input sizes; ETH3D means of RoMa runs differ by up to 12 points for this reason | 2026-12-05, `roma/*_q8`, `*_r0` (knowledge/ideas/fast-sparse-ba.md) |
 | ETH3D dev mean at long T | 30.4 to 39.9 over seeds (the radial gate decides differently) | REPORT4 §3 |
 | ETH3D dev mean, B′ T = 25, same seed | 20.8 / 27.2 (seeds 0 / 1) with the saved predictions vs 31.1 / 31.2 with a re-export that differs by ~1e-7 in depth (float round-off): the 3-scene mean moves by up to 10 points from an input perturbation that small. Compare ETH3D only over several seeds *and* on held-out (8 scenes) | 2026-11-24, `lpba/ft` (knowledge/ideas/da3-tta.md) |
 

@@ -2,7 +2,7 @@
 
 Read this first, before planning or running any experiment. One file per idea in [ideas/](ideas/), sorted by question
 rather than by session; the session reports (`results/pba/REPORT*.md` etc.) stay the long-form evidence and are cited
-by section. Updated 2026-11-25.
+by section. Updated 2026-12-05.
 
 - [evaluation.md](evaluation.md): scene sets, noise levels, timing conventions and evaluation pitfalls. Needed to read
   any number here.
@@ -42,7 +42,7 @@ Status: adopted | rejected | open | partly (<what>) | superseded by <file> · Ar
 Related: [other](other.md)
 ```
 
-## Current best (2026-11-10; GMR 2026-11-25)
+## Current best (2026-11-10; GMR 2026-12-06)
 
 **Dev** (22 scenes, one seed, RTX 5090, compute plot `results/pba/figures5/compute_all_models.png`): AUC@3 / F1 (4 sets)
 at total seconds per scene (DA3 forward + TTO). Configurations in [pba-method](ideas/pba-method.md).
@@ -71,6 +71,26 @@ released 21.3); a DA3-GIANT teacher makes it worse (S1).
 (59 scenes, clean cross-fold refiners): SMALL **71.5**, BASE **76.7**, LARGE-1.1 **80.2** AUC@3 at ~20 s TTO; F1
 SMALL 58.8. Refiner trained on ARKitScenes only: SMALL 68.1. Dev: SMALL 68.9, BASE 76.3, LARGE 81.2; cheap
 configuration 68.3 at 4.2 s; DéjàView alone 56.1 → 79.8 (no PBA).
+Scale-up (2026-11-29, 5090, no benchmark scene in training): the 1/4 refiner fine-tuned 1.8 h on Hypersim +
+TartanAir with the errors of SMALL / BASE / LARGE / DéjàView (`d3`) and run **from the raw prediction** as W2 (a cheap
+wide round + the full round, no PBA) gives held-out SMALL **76.6**, BASE **78.7**, LARGE-1.1 **80.9**, DéjàView
+**80.9** AUC@3 at 9.2 s per scene (from B′ + one round 73.5 / 77.6 / 81.0; the benchmark-trained clean folds from B′
+71.8 / 76.2 / 80.6; 15 min on the same data `d2b` 74.9 / 78.7 / 80.5; ARKit-only W2 70.2 / 72.6 / 74.8). Photometric
+BA after W2 lowers the pose AUC (its objective is biased near the true poses); on the depth only (cameras fixed) it
+keeps the pose and lifts held-out F1 (4 sets) SMALL 59.1 → **61.6**, BASE 66.0 → **68.3**, LARGE 73.7 → **74.8**,
+DéjàView 74.1 → **74.8** in 0.13 s.
+**All 81 pose scenes vs RoMa v2 + BA** (2026-12-05, 5090, `results/gmr/roma_compute.{png,md}`): DéjàView alone 58.7 →
+GMR W2 **80.4** at 8.7 s TTO (F1 67.7 → 73.5 with depth PBA) vs RoMa + BA 68.2-69.8 at 12.6-129 s for its four
+settings (turbo ≈ fast ≈ base ≈ precise, F1 67.6-68.4); DA3-SMALL 14.4 → **76.0** (F1 32.3 → 61.2) vs 62.7-64.5
+(F1 53.8-54.7). SMALL + GMR beats DéjàView + any RoMa setting on pose, not DéjàView alone on recon F1.
+**GMR versions** (2026-12-06, all 81 scenes, `results/gmr/roma_compute.{png,md}`, `gmr_ba.py version=<name>`;
+chosen per model on its dev results; BA with k r² + k2 r⁴ and a shared principal point): DéjàView turbo / fast / base /
+precise **79.0 / 81.2 / 82.2 / 81.6** AUC@3 at 0.73 / 1.35 / 2.36 / 8.7 s TTO (F1 73.0 / 74.4 / 74.2 / 73.1); DA3-SMALL
+with the wide family (refiner 4 at 1/4 resolution first, which its larger errors need and which costs DéjàView
+HiRoom) **65.4 / 69.8 / 75.9 / 76.7** at 0.77 / 1.44 / 3.47 / 8.7 s (F1 55.1 / 56.9 / 57.7 / 57.7). RoMa v2 + BA with
+the same camera model: DéjàView 68.9-69.7 (F1 67.2-69.5), SMALL 62.3-64.0 (F1 53.2-54.6) at 12.5-129 s.
+**Sets from 2026-12-05:** the whole DA3 benchmark is the test set; development on DTU / 12-Scenes / ETH3D scenes outside
+it ([evaluation.md](evaluation.md), "Development and test sets").
 
 **Project question** ([matched-compute](ideas/matched-compute.md)): at matched time a model + photometric TTO now beats
 the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), and LARGE→GIANT on pose only.
@@ -107,16 +127,24 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
    46.7 with 7 passes, [da3-tta](ideas/da3-tta.md)) but costs more than BASE's forward. Scaling the sensitivity loss with a large
    teacher as pseudo-GT is the version for the 5090.
 
-10. **Geometry-guided match refinement** ([guided-match-refinement](ideas/guided-match-refinement.md), 2026-11-25): the
-    first learned component on this branch that transfers. It is positive held-out, and the gain saturates in data at
-    this refiner size. Open:
-    - matched compute (17 s per 100-frame scene on the 3080, 4.2 s cheap; not yet timed on the 5090);
-    - all three refiners trained;
-    - a wider recurrent refiner, so that B′ isn't needed;
-    - the refiner on DA3's own features;
+10. **Geometry-guided match refinement** ([guided-match-refinement](ideas/guided-match-refinement.md), 2026-11-29): the
+    first learned component on this branch that transfers. Scaled up (exact synthetic GT, the errors of four models,
+    no benchmark scene in training) it runs from the raw prediction without B′ (W2) and beats the benchmark-trained
+    refiners held-out. Answered on 11-29: training the 1/2 and 1/1 refiners is neutral; ARKit's LiDAR GT was the limit
+    of the ARKit refiners; photometric BA at the end only helps on the depth. Open:
+    - matched compute: answered by the versions (12-06, "Current best"): 0.7-8.7 s of TTO per scene, the camera model
+      in the BA and every 2nd frame a source carry the fast end, base ≈ precise at the accurate end;
+    - depth-only PBA at the end ignores the BA's lens distortion (lowers DéjàView F1 73.1 → 72.0 with the camera model);
+    - a dev counterpart of HiRoom / ScanNet++ (Hypersim scenes outside the refiner training): the two version families
+      differ only there;
+    - the wide recurrent refiner (W3): more reach and the best match benchmark, but −10 on dev HiRoom in BA (3 seeds;
+      a stricter `vis_thresh` doesn't help);
+    - longer training is saturated (D4, 24k steps: = D3 within noise);
+    - DA3-SMALL's own head maps in refiner 4 (11-30): instead of VGG worse; next to VGG a better match benchmark
+      (S_raw 0.516 vs 0.490, more reach) but dev W2 68.3 vs 71.7 (3 seeds; three HiRoom scenes, 2/3 of it in the
+      cheap round's untrained scales), so VGG stays. Like W3: match benchmark gains don't reach BA;
     - predicted precision in the BA;
-    - depth from the BA points (a per-frame scale and a 16-cell grid barely help);
-    - outdoor / synthetic training data to close the ARKit-only gap (68.1 vs 71.5).
+    - depth from the BA points (a per-frame scale and a 16-cell grid barely help), then the iterative loop.
 
 ## Index of ideas
 
@@ -147,7 +175,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
 | [gross-failures-and-reference-view](ideas/gross-failures-and-reference-view.md) | diagnosed | reference view decides gross failures; relocalisation broke more than it fixed |
 | [da3-reconditioning](ideas/da3-reconditioning.md) | rejected | re-running DA3 on refined cameras: not consistent after the hybrid; helps DTU Chamfer |
 | [track-ba](ideas/track-ba.md) | works, behind | RoMa + radial BA 54-57 dev at ~37 s; now below the photometric BA (Antonin) |
-| [fast-sparse-ba](ideas/fast-sparse-ba.md) | answered | own GPU LM BA (0.1-4 s, = pycolmap at 1/10-1/40 time); tracks decide: RoMa + BA held-out 67 / 68 / 70 (SMALL / BASE / LARGE) at ~36 s vs B′ 44 / 57 / 70 at ~1 s, NCC 57 (SMALL); SuperPoint + LightGlue 1-4 s but 46-49; skipping tracks buys 20-35x over dense tracks, 2-4x over keypoints |
+| [fast-sparse-ba](ideas/fast-sparse-ba.md) | answered | own GPU LM BA (0.1-4 s, = pycolmap at 1/10-1/40 time); tracks decide: RoMa + BA held-out 67 / 68 / 70 (SMALL / BASE / LARGE) at ~36 s vs B′ 44 / 57 / 70 at ~1 s, NCC 57 (SMALL); SuperPoint + LightGlue 1-4 s but 46-49; skipping tracks buys 20-35x over dense tracks, 2-4x over keypoints. All 81 scenes on the 5090 (12-05): RoMa's four settings within 2 AUC@3 (DéjàView 68-70, SMALL 63-65; turbo is the baseline), ETH3D scenes fail bimodally |
 | [ba-iterations](ideas/ba-iterations.md) | answered | pycolmap never converges; SMALL needs ~10-15 iterations, LARGE drifts after 2-3 (Antonin) |
 | [da3-failure-modes](ideas/da3-failure-modes.md) | analysed | smooth correlated pose error + gross failures; cameras cost more F1 than depth |
 | [views-scaling](ideas/views-scaling.md) | answered | saturates at 32-64 views; views trade worse than model size |
@@ -164,7 +192,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
 | [learned-depth-basis](ideas/learned-depth-basis.md) | rejected at tum1 scale / analysis tool adopted | fine-tune DA3 for PBA: learned depth basis, correction head, head fine-tuning (depth / first-order pose-sensitivity / photometric loss, in-domain and ARKit) don't transfer; **pose follows the low-frequency depth error; first-order model dp = -Hpp^-1 Hgp^T predicts the oracles and B′ (HiRoom)**; 12-cell grid +1.6 / +3.9 (H / E dev) |
 | [da3-tta](ideas/da3-tta.md) | open (positive, not compute-matched) | average DA3-SMALL depth + cameras over 7 passes (flip, reversed order, 3 other reference strategies) before B′: dev 42.9 → 48.0, held-out 43.8 → 46.7 (HiRoom 52.2 → 63.3, ScanNet++ 34.7 → 42.7); BASE neutral; distilling the ensemble into one pass fails |
 | [depth-free-pose](ideas/depth-free-pose.md) | open (AUC small positive, F1 not better than B′, no scaling) | pose-only refinement on the Sampson distance of dense NCC patch matches (no depth unknowns); epipolar → B′ → epipolar dev 46.1 vs 42.8; plane sweep on RoMa cameras F1 43.4 → 58.5 (HiRoom) |
-| [guided-match-refinement](ideas/guided-match-refinement.md) | **open, positive: direction to scale (2026-11-25)** | the feed-forward geometry replaces RoMa v2's coarse stage: geometric warp of every covisible pair → RoMa's conv refiners → GPU BA with free points (`scripts/gmr_ba.py`). RoMa's weights capture only ≤ 2-3 px. **The 1/4 refiner fine-tuned for 15 min** (`scripts/gmr_train.py`) gives held-out (clean folds) SMALL **71.5**, BASE **76.7**, LARGE **80.2** (B′ 44.1 / 57.0 / 69.9; NCC-PBA 57.2 / 68.0 / 74.3; RoMa + BA 67.1 from SMALL) and F1 SMALL 58.8. ARKit-only training gives 68.1. Saturates after ~8 training scenes. DéjàView alone 56.1 → 79.8 dev |
+| [guided-match-refinement](ideas/guided-match-refinement.md) | **open, positive: scaled up (2026-11-29)** | the feed-forward geometry replaces RoMa v2's coarse stage: geometric warp of every covisible pair → RoMa's conv refiners → GPU BA with free points (`scripts/gmr_ba.py`). Scale-up (`gmr_train2.py`, Hypersim + TartanAir, the errors of SMALL / BASE / LARGE / DéjàView, 1.8 h, no benchmark scene): **from the raw prediction** with a cheap wide round (W2), held-out SMALL **76.6**, BASE **78.7**, LARGE **80.9**, DéjàView **80.9** at 9.2 s (benchmark-trained refiners from B′ 71.8 / 76.2 / 80.6); + depth-only PBA held-out F1 61.6 / 68.3 / 74.8 / 74.8. ARKit's LiDAR GT capped the ARKit-only refiners (68.1); the wide recurrent refiner W3 and DA3-SMALL's own head maps next to VGG help the match benchmark, not BA; **versions** (12-06, 81 scenes, per model on its dev): DéjàView 79.0-82.2 AUC@3 at 0.7-8.7 s, DA3-SMALL 65.4-76.7, all above RoMa v2 + BA (69.7 / 64.0 at ≥ 12.5 s) |
 | [local-windows](ideas/local-windows.md) | rejected | DA3-SMALL is far better inside 16-frame windows (ScanNet++ local pairs AUC@3 19 vs 5) but stitched windows are a worse PBA start (27-30 vs 34.0) |
 | [distillation](ideas/distillation.md) | dropped | lessons from the strategy runs before the plan change; new pilot in dejaview-few-step-distillation |
 

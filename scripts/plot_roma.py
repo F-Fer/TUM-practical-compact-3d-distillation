@@ -1,0 +1,220 @@
+"""RoMa v2 + BA at its four settings vs GMR vs the feed-forward model alone, against total time per scene.
+
+    .venv/bin/python scripts/plot_roma.py [out dir, default results/gmr]
+
+Runs: workspace/tto/<model>/roma/<setting>_q8 (scripts/gmr_jobs/roma_settings.sh, F1 from roma_f1.sh) and
+<setting>_q8k (the same RoMa tracks, BA with the camera model k r^2 + k2 r^4 and a free principal point,
+gmr_jobs/roma_k.sh); the GMR versions turbo / fast / base / precise (gmr_ba.py PRESETS, chosen on the dev set,
+workspace/tto/<model>/gmrv_all/<run>, per model: DéjàView gmr_jobs/versions_k.sh, DA3-SMALL
+versions_v2.sh; the other family in the table only) and precise + depth-only PBA (_pd); the first GMR
+reference W2 without the camera model (workspace/tto/<model>/gmr/a_d3_w2[_pd], gmr_jobs/w2_all.sh) in the table
+only once the versions exist. All 81 pose scenes; recon F1 on HiRoom, 7-Scenes, ScanNet++ and ETH3D (recon_unposed).
+A run is drawn only when it covers every scene; the figure shows the camera-model RoMa runs when all four are there.
+Writes roma_compute.png and roma_compute.md (the numbers of the figure). knowledge: fast-sparse-ba, guided-match-refinement.
+"""
+
+import json
+import os
+import sys
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+POSE = ["hiroom", "7scenes", "scannetpp", "dtu64", "eth3d"]
+RECON = ["hiroom", "7scenes", "scannetpp", "eth3d"]
+SETTINGS = ["turbo", "fast", "base", "precise"]
+# the GMR versions (all with radial=2 refine_pp=1): name -> run in workspace/tto/<model>/gmrv_all, chosen per model on
+# its dev results (2026-12-06): DéjàView the one-round family (gmr_jobs/versions_k.sh), DA3-SMALL the wide family
+# (versions_v2.sh: refiner 4 at 1/4 resolution first, which SMALL's larger errors need and which costs DéjàView
+# HiRoom / ScanNet++ precision). The other family is in the table only.
+FAM_K = [("turbo", "k_e2s3_288"), ("fast", "k_m288"), ("base", "k_m384"), ("precise", "k_w2")]
+FAM_W = [("turbo", "v_wide288_e2"), ("fast", "v_wide288"), ("base", "v_lite384"), ("precise", "k_w2")]
+VERSIONS = {"dvlt": (FAM_K, FAM_W[:3], "GMR (wide family)"), "DA3-SMALL": (FAM_W, FAM_K[:3], "GMR (one-round family)")}
+# table only: a precise without W2's wide round (two rounds 288 -> 384, dev = W2 at 9.2 vs 11 s; benchmark = W2 too)
+EXTRA = {"dvlt": [("precise, no wide round", "k_n2_288")], "DA3-SMALL": []}
+# name, colour (as in the other plots: DA3-SMALL slot 1 of plot_compute.py, DéjàView of plot_da3_res.py), forward time
+# per scene on the RTX 5090 (full-benchmark medians: SMALL knowledge/evaluation.md; DéjàView K = 12, dejaview-speed)
+MODELS = {"DA3-SMALL": ("DA3-SMALL", "#2a78d6", 0.37), "dvlt": ("DéjàView", "#eda100", 0.96)}
+# DA3-SMALL's own recon F1 (results/da3_bench/DA3-SMALL/comparison.md, tum1): no recon JSONs on tum2
+FF_F1 = {"DA3-SMALL": {"hiroom": 18.47, "7scenes": 38.99, "scannetpp": 32.89, "eth3d": 38.98}}
+INK, MUTED, GRID, SURFACE, AXIS = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb", "#a8a7a1"
+
+
+def load(path):
+    if not os.path.exists(path):
+        return None
+    d = json.load(open(path))
+    d.pop("mean", None)
+    return {k: v for k, v in d.items() if isinstance(v, dict)}
+
+
+def n_scenes(model):
+    return {d: len(load(f"{REPO}/workspace/evaluation/{model}/metric_results/{d}_pose.json") or {}) for d in POSE}
+
+
+def pose_run(run, need):
+    """Per-dataset means of a TTO run's pose metrics, its feed-forward start (_init) and mean TTO time; None unless
+    complete."""
+    per = {d: load(f"{run}/metric_results/{d}_pba.json") for d in POSE}
+    if any(per[d] is None or len(per[d]) != need[d] for d in POSE):
+        return None
+    out = {k: {d: 100 * np.mean([v[k] for v in per[d].values()]) for d in POSE}
+           for k in ("auc03", "auc30", "auc03_init", "auc30_init")}
+    out["tto_s"] = np.mean([v["opt_s"] for d in POSE for v in per[d].values()])
+    return out
+
+
+def f1_of(run, need):
+    per = {d: load(f"{run}/metric_results/{d}_recon_unposed.json") for d in RECON}
+    if any(per[d] is None or len(per[d]) != need[d] for d in RECON):
+        return None
+    return {d: 100 * np.mean([v["fscore"] for v in per[d].values()]) for d in RECON}
+
+
+def mean(d):
+    return float(np.mean(list(d.values()))) if d else float("nan")
+
+
+NOTES = []  # footnotes for the table
+
+
+def collect():
+    rows = []  # (model, method, label, total_s, tto_s, auc03 per set, auc30 per set, f1 per set)
+    for m, (_, _, fwd) in MODELS.items():
+        need = n_scenes(m)
+        ff_f1 = f1_of(f"{REPO}/workspace/evaluation/{m}", need) or FF_F1.get(m)
+        ff = None
+        for suf, meth in (("q8", "RoMa + BA (1 radial)"), ("q8k", "RoMa + BA")):
+            for s in SETTINGS:
+                run = f"{REPO}/workspace/tto/{m}/roma/{s}_{suf}"
+                p = pose_run(run, need)
+                if p is None:
+                    continue
+                if ff is None:
+                    ff = (m, "feed-forward", "alone", fwd, 0.0, p["auc03_init"], p["auc30_init"], ff_f1)
+                    rows.append(ff)
+                f1 = f1_of(run, need)
+                if f1 is None and suf == "q8k":  # the camera-model BA diverged on a scene whose ETH3D fusion can't be
+                    f1 = f1_of(f"{REPO}/workspace/tto/{m}/roma/{s}_q8", need)  # scored (OOM): the same tracks' q8 F1
+                    if f1 is not None:
+                        NOTES.append(f"{MODELS[m][0]} RoMa + BA {s}: F1 of the `{s}_q8` run (one radial coefficient); "
+                                     f"the `_q8k` BA diverged on ETH3D office (depths up to 23 km) and its fusion was "
+                                     f"killed at 56 GB RAM.")
+                rows.append((m, meth, s, fwd + p["tto_s"], p["tto_s"], p["auc03"], p["auc30"], f1))
+
+        def gmr_rows(run, meth, lab):
+            g = pose_run(run, need)
+            if g is None:
+                return
+            rows.append((m, meth, lab, fwd + g["tto_s"], g["tto_s"], g["auc03"], g["auc30"], f1_of(run, need)))
+            pd = pose_run(run + "_pd", need)
+            f1 = f1_of(run + "_pd", need)
+            if pd is not None and f1 is not None:  # depth-only PBA at the end: poses unchanged
+                t = g["tto_s"] + pd["tto_s"]
+                rows.append((m, meth, lab + " + depth PBA", fwd + t, t, g["auc03"], g["auc30"], f1))
+
+        gmr_rows(f"{REPO}/workspace/tto/{m}/gmr/a_d3_w2", "GMR (1 radial)", "W2")
+        chosen, other, other_name = VERSIONS[m]
+        for lab, run in other:
+            gmr_rows(f"{REPO}/workspace/tto/{m}/gmrv_all/{run}", other_name, lab)
+        for lab, run in chosen:
+            gmr_rows(f"{REPO}/workspace/tto/{m}/gmrv_all/{run}", "GMR", lab)
+        for lab, run in EXTRA[m]:
+            gmr_rows(f"{REPO}/workspace/tto/{m}/gmrv_all/{run}", "GMR (alternative)", lab)
+    return rows
+
+
+def table(rows, path):
+    fmt = lambda x: "–" if x is None or x != x else f"{x:.1f}"  # noqa: E731
+    lines = ["# RoMa v2 + BA settings vs GMR, all 81 pose scenes (RTX 5090)", "",
+             "\"(1 radial)\": the BA's first camera model (one radial coefficient, principal point fixed); the others "
+             "refine k r^2 + k2 r^4 and the shared principal point (radial=2 refine_pp=1).", "",
+             "GMR: the versions chosen per model on its dev results (DéjàView: one round of refiners 4@2, 4, 2; "
+             "DA3-SMALL: the wide family, refiner 4 at 1/4 resolution first; precise = W2 for both); the other "
+             "family is listed under its own name.", "",
+             "Total time = feed-forward forward pass + TTO per scene (mean); AUC over 5 sets (HiRoom, 7-Scenes, "
+             "ScanNet++, DTU-64, ETH3D), recon F1 (unposed) over 4 (no DTU). Per-set AUC@3 in the last columns.", "",
+             "| model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | " + " | ".join(POSE) + " |",
+             "|---|---|---|---|---|---|---|---|" + "---|" * len(POSE)]
+    for m, meth, lab, tot, tto, a3, a30, f1 in rows:
+        lines.append(f"| {MODELS[m][0]} | {meth} | {lab} | {tot:.2f} | {tto:.2f} | {fmt(mean(a3))} | {fmt(mean(a30))} | "
+                     f"{fmt(mean(f1) if f1 else None)} | " + " | ".join(fmt(a3[d]) for d in POSE) + " |")
+    lines += [""] + [f"- {n}" for n in NOTES]
+    open(path, "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def figure(rows, path):
+    plt.rcParams.update({"font.family": "DejaVu Sans"})
+    fig, axes = plt.subplots(1, 3, figsize=(17, 5.4), facecolor=SURFACE)
+    panels = [("Pose AUC@3 (%), 81 scenes", 5), ("Pose AUC@30 (%), 81 scenes", 6), ("Recon F1 (%, unposed), 4 sets", 7)]
+    for ax, (title, k) in zip(axes, panels):
+        ax.set_facecolor(SURFACE)
+        for m, (name, col, _) in MODELS.items():
+            mine = [r for r in rows if r[0] == m and (r[k] if k == 7 else True)]
+            val = lambda r: mean(r[k])  # noqa: E731
+            ff = [r for r in mine if r[1] == "feed-forward"]
+            roma = [r for r in mine if r[1] == "RoMa + BA"]
+            if len(roma) < len(SETTINGS):
+                roma = [r for r in mine if r[1] == "RoMa + BA (1 radial)"]
+            vers = [r for r in mine if r[1] == "GMR" and "depth PBA" not in r[2]]
+            vers_pd = []  # precise + depth-only PBA: table only (PBA ignores the BA's k / k2: DéjàView F1 73.1 -> 72.0)
+            gmr = [] if vers else [r for r in mine if r[1] == "GMR (1 radial)" and (k == 7 or r[2] == "W2")]
+            for r in ff:
+                ax.plot(r[3], val(r), "o", ms=8, mfc=SURFACE, mec=col, mew=2, zorder=3)
+                ax.annotate("alone", (r[3], val(r)), textcoords="offset points", xytext=(0, -14), ha="center", fontsize=8, color=MUTED)
+            if roma:
+                ax.plot([r[3] for r in roma], [val(r) for r in roma], "-o", color=col, lw=2, ms=7, mec=SURFACE, mew=1.5, zorder=3)
+                if m == "dvlt":  # the settings sit at the same times on both lines: label the upper one only, below it
+                    for r in roma:  # (above it are the GMR versions)
+                        ax.annotate(r[2], (r[3], val(r)), textcoords="offset points", xytext=(0, -14), ha="center", fontsize=8, color=MUTED)
+            if vers:  # the GMR versions: a dashed line of diamonds; names on the DéjàView line (same times on both)
+                ax.plot([r[3] for r in vers], [val(r) for r in vers], "--D", color=col, lw=1.5, ms=8, mec=SURFACE, mew=1.5, zorder=4)
+                if m == "dvlt":  # turbo to the left (fast sits close to it), the others above
+                    for r in vers:
+                        off, ha = ((-8, -3), "right") if r[2] == "turbo" else ((0, 8), "center")
+                        ax.annotate(r[2], (r[3], val(r)), textcoords="offset points", xytext=off, ha=ha, fontsize=8, color=INK)
+                elif k == 5:  # DA3-SMALL's versions are another family: named too, below right (AUC@3 panel only)
+                    for r in vers:
+                        ax.annotate(r[2], (r[3], val(r)), textcoords="offset points", xytext=(6, -12), ha="left", fontsize=8, color=INK)
+            for r in vers_pd:  # precise + depth-only PBA (F1 panel): an open diamond
+                ax.plot(r[3], val(r), "D", ms=8, mfc=SURFACE, mec=col, mew=2, zorder=4)
+                ax.annotate("+ depth PBA", (r[3], val(r)), textcoords="offset points", xytext=(8, -3), ha="left", fontsize=8, color=MUTED)
+            for r in gmr:  # labels to the left, where the plot is empty; W2 below, + depth PBA above (F1 panel)
+                ax.plot(r[3], val(r), "D", color=col, ms=8, mec=SURFACE, mew=1.5, zorder=4)
+                dy = -3 if k != 7 else (-11 if r[2] == "W2" else 4)
+                ax.annotate("GMR " + r[2], (r[3], val(r)), textcoords="offset points", xytext=(-8, dy), ha="right", fontsize=8, color=MUTED)
+        ax.set_xscale("log")
+        ax.set_xlim(0.3, 300)
+        ax.margins(y=0.1)
+        ax.set_xticks([0.5, 1, 2, 5, 10, 20, 50, 100, 200])
+        ax.set_xticklabels(["0.5", "1", "2", "5", "10", "20", "50", "100", "200"])
+        ax.set_title(title, fontsize=11, color=INK, loc="left")
+        ax.set_xlabel("forward + TTO time per scene (s), RTX 5090", fontsize=9, color=MUTED)
+        ax.grid(color=GRID, lw=0.8)
+        ax.tick_params(colors=MUTED, labelsize=8)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+        for s in ("left", "bottom"):
+            ax.spines[s].set_color(AXIS)
+    handles = [plt.Line2D([], [], color=c, lw=2, marker="o", mec=SURFACE, label=n) for n, c, _ in MODELS.values()]
+    handles += [plt.Line2D([], [], color=AXIS, lw=2, marker="o", mec=SURFACE, label="RoMa v2 + BA (setting)"),
+                plt.Line2D([], [], color=AXIS, lw=1.5, ls="--", marker="D", mec=SURFACE, label="GMR (version)"),
+                plt.Line2D([], [], color=AXIS, lw=0, marker="o", mfc=SURFACE, mew=2, label="feed-forward alone")]
+    fig.legend(handles=handles, loc="lower center", ncol=5, frameon=False, fontsize=9, labelcolor=INK)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    print(f"wrote {path}")
+
+
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else f"{REPO}/results/gmr"
+    os.makedirs(out, exist_ok=True)
+    rows = collect()
+    table(rows, f"{out}/roma_compute.md")
+    figure(rows, f"{out}/roma_compute.png")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,12 @@
+# DA3-SMALL dev (2026-12-06): the versions chosen on DéjàView dev lose much on SMALL's benchmark (turbo 62.7 vs W2 76.0):
+# SMALL's larger errors need a wide stage. The four versions, one wide round, and W2-lite (a cheap wide round, then
+# one 3-stage round at 288 / 384 px); all with the camera model.
+s_e2s3_288 gmr preset=turbo res=288x384 stages=4@2,4,2 pts=512 src_every=2 radial=2 refine_pp=1
+s_m288 gmr preset=turbo res=288x384 stages=4@2,4,2 pts=512 radial=2 refine_pp=1
+s_m384 gmr preset=turbo res=384x512 stages=4@2,4,2 pts=512 radial=2 refine_pp=1
+s_w2 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1
+s_wide288 gmr preset=turbo res=288x384 stages=4@4,4@2,4,2 pts=512 radial=2 refine_pp=1
+s_wide288_e2 gmr preset=turbo res=288x384 stages=4@4,4@2,4,2 pts=512 src_every=2 radial=2 refine_pp=1
+s_lite288 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,288x384 radial=2 refine_pp=1
+s_lite384 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,384x512 radial=2 refine_pp=1
+s_lite288_e2 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,288x384 src_every=2 radial=2 refine_pp=1
