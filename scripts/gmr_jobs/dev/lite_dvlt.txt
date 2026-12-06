@@ -1,0 +1,6 @@
+# DéjàView dev: the W2-lite variants of small.txt (one version family for both models?)
+d_lite288 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,288x384 radial=2 refine_pp=1
+d_lite384 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,384x512 radial=2 refine_pp=1
+d_lite288_e2 gmr preset=turbo rounds=2 stages=4@4,4@2,4,2;4@2,4,2 round_nbr=6,6 round_pts=512,512 round_iters=15,15 loss_rounds=2,0.5 round_res=240x320,288x384 src_every=2 radial=2 refine_pp=1
+d_wide288 gmr preset=turbo res=288x384 stages=4@4,4@2,4,2 pts=512 radial=2 refine_pp=1
+d_wide288_e2 gmr preset=turbo res=288x384 stages=4@4,4@2,4,2 pts=512 src_every=2 radial=2 refine_pp=1

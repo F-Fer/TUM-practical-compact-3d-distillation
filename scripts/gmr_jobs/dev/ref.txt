@@ -1,0 +1,14 @@
+# Reference points on the dev set (2026-12-05): W2 as on the benchmark (3 seeds: the dev noise), the four presets, RoMa turbo + BA
+w2 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5
+w2_s1 gmr seed=1 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5
+w2_s2 gmr seed=2 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5
+p_turbo gmr preset=turbo
+p_fast gmr preset=fast
+p_base gmr preset=base
+p_precise gmr preset=precise
+roma_turbo sba feat=roma roma_setting=turbo roma_res=1280 iters=50 loss_scale=0.25
+# src_batch (several source frames per refiner call): same matches up to round-off, how much faster?
+p_turbo_sb8 gmr preset=turbo src_batch=8
+p_turbo_sb16 gmr preset=turbo src_batch=16
+w2_sb4 gmr src_batch=4 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5
+w2_sb8 gmr src_batch=8 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5

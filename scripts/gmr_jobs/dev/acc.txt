@@ -1,0 +1,28 @@
+# Accurate direction (2026-12-05), DéjàView dev: W2 (cheap wide round 240x320 + full round 384x512, refiner d3) with
+# more pairs / points / iterations in the full round, a third round at 384x512 or at 768x1024 (precise: images up to
+# 1280 px)
+# profiles (torch.profiler, 2nd scene): where the matching time goes
+prof_turbo gmr preset=turbo profile=1 datasets=dev_12scenes scenes=apt1/kitchen,apt1/living
+prof_w2 gmr src_batch=8 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 profile=1 datasets=dev_12scenes scenes=apt1/kitchen,apt1/living
+prof_turbo_fc gmr preset=turbo src_batch=16 fast_conv=1 profile=1 datasets=dev_12scenes scenes=apt1/kitchen,apt1/living
+prof_w2_fc gmr src_batch=8 fast_conv=1 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 profile=1 datasets=dev_12scenes scenes=apt1/kitchen,apt1/living
+# diagnostic: W2 with saved predictions on the three hard ETH3D dev scenes (rotation vs translation errors)
+diag_w2 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 save=1 datasets=dev_eth3d scenes=botanical_garden,boulders,observatory
+diag_w2_dtu gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 save=1 datasets=dev_dtu scenes=scan5,scan22,scan41
+# camera model: a second radial coefficient (radial=2) and the shared principal point (refine_pp=1) in the BA
+a_k2pp gmr src_batch=4 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1
+a_k2 gmr src_batch=4 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2
+a_pp gmr src_batch=4 pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 refine_pp=1
+f_t_k2pp gmr preset=turbo src_batch=16 radial=2 refine_pp=1
+# with the camera model (radial=2 refine_pp=1; ETH3D dev W2 89.3 -> 99.3): the fast candidates, RoMa, then the matching budget again
+f_k_e2s3 gmr preset=turbo stages=4@2,4,2 pts=512 src_every=2 radial=2 refine_pp=1
+f_k_e2s3_288 gmr preset=turbo res=288x384 stages=4@2,4,2 pts=512 src_every=2 radial=2 refine_pp=1
+f_k_m288 gmr preset=turbo res=288x384 stages=4@2,4,2 pts=512 radial=2 refine_pp=1
+f_k_m384 gmr preset=turbo res=384x512 stages=4@2,4,2 pts=512 radial=2 refine_pp=1
+roma_turbo_k sba feat=roma roma_setting=turbo roma_res=1280 iters=50 loss_scale=0.25 radial=2 refine_pp=1
+a_k_n16 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1 round_nbr=6,16
+a_k_p2k gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1 round_pts=512,2048
+a_k_it50 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1 round_iters=15,50
+a_k_pw2 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1 prec_w=2
+a_k_prec gmr preset=precise radial=2 refine_pp=1
+a_k_r3 gmr pts=1024 rounds=2 refiner_ckpt=workspace/tto/DA3-SMALL/gmr/ft/d3.pt stages=4@4,4@2,4,4,2;4@2,4,4,2,1 round_res=240x320,384x512 round_nbr=6,10 round_pts=512,1024 round_iters=15,25 loss_rounds=2,0.5 radial=2 refine_pp=1 rounds=3 stages=4@4,4@2,4,4,2;4@2,4,4,2,1;4,2,1 round_res=240x320,384x512,384x512 round_nbr=6,10,10 round_pts=512,1024,2048 round_iters=15,25,25 loss_rounds=2,0.5,0.5

@@ -46,6 +46,12 @@ Things that cost time once. CLAUDE.md has the setup; this is what went wrong in 
   sweeps, delete `model_results/` after scoring (`score_clean.sh`), keep metrics. Scratch is auto-deleted after 30 days
   untouched: copy the metrics of runs worth keeping to `results/pba/runs/<model>/<run>/` (local, not in git) and
   re-run `scripts/index_runs.py`.
+- **The 30-day scratch cleanup also deletes code caches that are in use** (2026-12-06 03:31): it removed every `.py`
+  of the torch hub repo `.cache/torch/hub/facebookresearch_dinov3_<commit>` (DINOv3, built by `RoMaV2()`, so every GMR
+  and RoMa run failed with `FileNotFoundError: .../hubconf.py`). Python imports such a repo from its `__pycache__`
+  `.pyc` files and only stats the sources, which doesn't count as use. Restored by downloading the same commit from
+  GitHub (`github.com/facebookresearch/dinov3/archive/<commit>.zip`) into the hub dir (the emptied copy is kept as
+  `*.cleaned_20261206`). It will expire again ~2027-01-05; check `$SCRATCH/EXPIRING_SOON.txt` for `.cache/` entries.
 - Antonin's runs in `workspace/tto/` (`ba_fast_it*`, `time_*`, `roma_turbo_q4`, `workspace/ba_iters`, `dvlt*`) are his:
   don't delete them in a cleanup.
 - ETH3D recon fusion of the full set needs up to ~58 GB RAM (one fusion worker); the 3 dev scenes ≤ 15 GB. View-subset

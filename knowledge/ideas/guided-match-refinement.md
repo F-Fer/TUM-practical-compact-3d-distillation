@@ -217,6 +217,150 @@ the full round and its 1/1 stage dropped; precise = W2 + a third round at 768x10
 | 12-05 | all 81 pose scenes, raw predictions, RTX 5090 | W2 (`d3`) as the reference next to RoMa v2's four settings + BA ([fast-sparse-ba](fast-sparse-ba.md)) | **DéjàView 80.4 / AUC@30 96.5 / F1 73.2 (pd 73.5) at 8.7 s TTO** (87.9 / 27.6 / 95.9 / 100 / 90.7) vs best RoMa setting (turbo) 69.8 / 94.6 / 68.4 at 12.6 s; **DA3-SMALL 76.0 / 94.1 / 58.3 (pd 61.2) at 8.8 s** (84.9 / 26.6 / 83.1 / 100 / 85.4) vs RoMa fast 64.5 / 90.5 / 53.8 at 18 s. GMR is faster and +10.6 / +11.5 AUC@3; largest on ETH3D (+21 / +31), where RoMa + BA fails bimodally on single scenes. SMALL + GMR beats DéjàView + any RoMa setting on pose, but its F1 (61.2) stays below DéjàView alone (67.7): SMALL's depth limits recon. `results/gmr/roma_compute.{png,md}` | `{dvlt,DA3-SMALL}/gmr/a_d3_w2[_pd]` |
 | 12-05 | DéjàView raw, 3 held-out scenes (HiRoom 20241230/828769/cam_sampled_11, ScanNet++ 286b55a2bf, ETH3D facade), one seed | presets (`gmr_jobs/preset_smoke.sh`) | AUC@3 H / S / E, TTO s: turbo 99.3 / 92.4 / 90.6, **2.2 s**; fast 98.5 / 91.9 / 97.1, 6.5 s; base 96.9 / 92.6 / 97.9, 9.8 s; W2 98.3 / 93.1 / 98.0, 11.0 s; precise 99.3 / 95.3 / 96.5, 28.2 s. Smoke test only (3 scenes, noise of a single scene is several points); the ladder still has to be measured on the dev set | `dvlt/gmr/smoke/*` |
 
+### GMR versions on the development set (from 2026-12-05 evening, RTX 5090, DéjàView)
+
+Goal: 3-4 GMR versions (fast to accurate) for the time-vs-performance plot next to RoMa v2's settings, tuned on the
+dev set only (`dev_dtu` 8, `dev_12scenes` 12, `dev_eth3d` 12 scenes, [evaluation](../evaluation.md)), then run once on
+all 81 benchmark scenes. Batches: `scripts/gmr_jobs/dev_batch.sh <model> <batch file>` (lines `<name> gmr|sba|pba
+<opts>`, `from=<run>` for a pre-alignment), files in `scripts/gmr_jobs/dev/` (`ref.txt`, `fast.txt`, `acc.txt`), runs in
+`workspace/tto/<model>/gmrv/<name>`, plot and table `scripts/plot_gmrv.py` → `results/gmr/dev_versions_<model>.{png,md}`.
+
+| date | setting | change | result | source |
+|---|---|---|---|---|
+| 12-05 | dev DTU (8) + ETH3D (12), DéjàView raw | presets, W2 (3 seeds), RoMa turbo + BA | TTO s / DTU AUC@1 / ETH3D AUC@3: turbo 1.25 / 52.2 / 86.7; fast 4.0 / 54.4 / 88.5; base 6.0 / 54.8 / 89.0; **W2 6.7 / 54.8-55.0 / 88.9-89.3** (seeds: ±0.2); precise 17.4 / 55.0 / 88.5; RoMa turbo + BA 9.1 / (DTU AUC@3 100) / 54.9. DTU AUC@3 is 100 for all, and AUC@1 saturates near 55: from fast on, more matching budget buys nothing on these two sets | `dvlt/gmrv/{p_*,w2*,roma_turbo}` |
+| 12-05 | dev 12-Scenes (12), DéjàView raw | turbo (`f_turbo`) | AUC@3 10.2 → 10.3, AUC@30 ~79 → ~80: no gain, single rooms up or down by up to 20 points (apt1/living @30 89.8 → 77.8). The benchmark's 7-Scenes behaves the same: W2 29.7 → 27.6, RoMa base / fast + BA 27.1 / 27.6. Both use depth-SLAM pseudo-GT, which is off by a few cm / degrees (Brachmann et al., ICCV 2021, "On the Limits of Pseudo Ground Truth in Visual Camera Re-localisation"); a colour-to-depth edge check on 12-Scenes finds offsets of 1-4 px at 640x480 that change with camera motion. **12-Scenes AUC@3 doesn't measure precision**; use its AUC@30 for robustness and DTU AUC@1 + ETH3D AUC@3 for precision | `dvlt/gmrv/f_turbo`, `dvlt/gmr/a_d3_w2` |
+| 12-05 | dev DTU, DéjàView, turbo / W2 | `src_batch` (several source frames per refiner call; + `batched_corr`: RoMa's Python loop over pairs in `native_torch_local_corr`, since the fused `local_corr` kernel isn't installed, replaced by one batched `grid_sample`, identical outputs on CPU) | same AUC, no speed-up (turbo 1.44 → 1.57 s, W2 8.14 → 8.17 s), more memory (W2 4.7 → 14.8 GiB at 8 sources): the refiner convolutions themselves cost the time, not the call overhead. `profile=1` prints a torch.profiler table of one scene; `fast_conv=1` folds BatchNorm into the depthwise convs + channels_last + cuDNN autotune (to be measured) | `dvlt/gmrv/{p_turbo_sb*,w2_sb*}` |
+| 12-05 | ETH3D (dev and benchmark: both feed the distorted THIN_PRISM_FISHEYE DSLR images, DA3's loader ignores the distortion) | — (diagnosis) | W2's worst dev scenes (botanical_garden 69.9, boulders 64.8, observatory 75.7) have AUC@30 96-97 but AUC@1 10-28: a precision limit, not failures; focal converges (286 vs GT 285.5). The lens is fisheye-like: in pinhole coordinates the radial scale is 0.992 / 0.977 / 0.964 / 0.966 at r = 0.25 / 0.5 / 0.75 / 1, which one coefficient (k r²) can't follow (~2 px error at r = 0.5 at 504 px); k r² + k2 r⁴ can. DTU's principal point is ~7 px off centre at 504 px (BA keeps it at the centre) | — |
+| 12-05 | synthetic BA (6 cameras, 400 points, 0.42 px noise, two-coefficient lens, principal point off by (4, -7) px), CPU | `sba_fast.BA`: `radial=2` (k2 r⁴), `refine_pp=1` (shared principal point); off by default, then bit-identical to the old class; Jacobians match finite differences (5e-8) | one coefficient: 4.8 px RMS, max rotation error 0.51°; + k2: 0.41 px, 0.32°; + k2 + principal point: 0.37 px, 0.06° (all recovered). On the dev set: `a_k2pp`, `a_k2`, `a_pp`, `f_t_k2pp` (acc.txt) | scratchpad test |
+| 12-05 | dev, all 3 sets (32 scenes), DéjàView raw | fast direction, one change at a time from turbo (2.07 s, mean AUC@3 65.6, AUC@1 31.1; batched runs `src_batch=16`, unbatched is ~6 % faster at half the memory) | kept the accuracy: 512 points (65.6 / 30.8, 1.93 s), 3 stages `4@2,4,2` (65.5 / 31.0, 1.66 s); worse trades: 8 BA iterations (65.4 / 30.8), 4 neighbours (64.5 / 30.2, 1.67 s), 2 stages (64.7 / 29.0, 1.32 s), 192x256 (64.7 / 28.8, 1.63 s), a wide `4@4` first stage (64.2 / 29.9), W2's cheap round alone (62.6 / 26.3, 2.0 s), PBA (B′) or VGG-feature BA before turbo (65.0 / 31.6 at 2.5 s, 65.4 / 31.5 at 3.1 s: no gain from pre-alignment with refiner d3), `prec_w=3` (65.4 / 31.4); every 2nd frame a source halves the time (64.4 / 29.2, 1.15 s). Combinations: **`f_e2s3` (every 2nd source, 3 stages, 512 pts) 63.8 / 28.8 at 0.70 s; `f_e2s3_288` 64.8 / 30.3 at 0.89 s; `f_s3p5` 65.4 / 30.5 at 1.39 s; `f_m288` (288x384, 3 stages, 512 pts) 66.1 / 32.2 at 1.84 s; `f_m384` 66.0 / 33.6 at 3.0 s** vs W2 66.1 / 34.1 at 10.6 s, fast / base / precise presets 65.8 / 33.3 (6.3 s), 66.1 / 34.0 (9.5 s), 66.0 / 34.2 (27.4 s); RoMa turbo + BA 53.8 / 25.9 at 14.4 s. W2 seeds: ±0.1 | `dvlt/gmrv/f_*`, `results/gmr/dev_versions_dvlt.md` |
+| 12-05 | profile (torch.profiler), turbo, 12-Scenes apt1/living (100 frames, 3.3 s CUDA) | — | refiner 4 at 1/1 (2 stages) 47 %, refiner 2 12 %, refiner 4 at 1/2 8 %; by op: PyTorch's own depthwise conv kernel 16 %, the local-correlation products 16 %, the BA's fp32 Schur products 13 %, grid_sample 12 %: no single hotspot. `fast_conv=1` (BN folded, channels_last, cuDNN autotune): refiners −13 % at the same AUC, but autotuning on each new shape costs more on short scenes | `dvlt/gmrv/prof_*` |
+| 12-05 | dev ETH3D (12), DéjàView, W2 | camera model in the BA: `radial=2` (k r² + k2 r⁴) and `refine_pp=1` (shared principal point) | **AUC@3 89.3 → 99.3, AUC@1 47.4 → 82.4, AUC@30 98.8 → 99.9 at the same time**; k2 alone 96.0, principal point alone 88.2 (it only helps with the full lens model). **All 3 dev sets: mean AUC@3 66.1 → 69.8, AUC@1 34.1 → 56.0**; DTU AUC@1 54.8 → 85.2 (principal point found at 259.2, 193.1 vs GT 259.3, 195.0 at 504 px: DTU's is ~7 px off centre), 12-Scenes AUC@3 9.1 → 10.1, AUC@30 79.3 → 78.7 (cy drifts 182 → 197 there: weakly constrained, within its pseudo-GT noise). Fast versions with it on ETH3D: `f_k_e2s3` 83.2 → 96.9 (0.41 s), `f_k_e2s3_288` 97.3, `f_k_m288` 98.4 (0.93 s). On ETH3D every scene lands on the same lens (k −0.094 to −0.099, k2 +0.064 to +0.068) and principal point (252.3, 166.9 vs GT 252.9, 168.0 at 504 px); the worst W2 scenes go botanical_garden 69.9 → 100, boulders 64.8 → 98.4, observatory 75.7 → 98.5. The benchmark's ETH3D has the same lens (DA3's loader ignores the distortion), so RoMa + BA gets the same camera model for a fair comparison (cached RoMa tracks: BA-only rerun, timing kept) | `dvlt/gmrv/a_k2pp`, `a_k2` |
+| 12-05 | dev, all 3 sets, DéjàView, W2 + camera model (69.8 / AUC@1 56.0 at 11.0 s) | accurate direction, one change at a time | **saturated**: 16 neighbours 69.7 / 56.4 (15.1 s), 2048 points 69.8 / 56.0, 50 BA iterations 69.7 / 55.9, `prec_w=2` 70.0 / 56.5, a third round at 384x512 69.8 / 55.9 (17.4 s), the precise preset (3rd round 768x1024 on ≤ 1280 px images) 69.6 / 56.9 (27.5 s). DTU AUC@1 85 / ETH3D 82 are likely near the GT's own precision (DTU intrinsics identical for all 49 views, aspect 1.0032 ≈ 0.04°) and 12-Scenes is GT-limited; so the slowest version is W2 + camera model. Without the camera model the same was true (W2 66.1 / 34.1 = base preset = precise preset) | `dvlt/gmrv/a_k_*`, `a_k2pp` |
+| 12-05 | — (choice) | **the versions** (all `radial=2 refine_pp=1`, refiner d3, unbatched): turbo = `k_e2s3_288` (one round 288x384, every 2nd frame a source, stages `4@2,4,2`, 512 pts; dev 69.0 / 48.7, 0.90 s), fast = `k_m288` (every frame a source; 69.7 / 51.5, 1.66 s), base = `k_m384` (384x512; 69.8 / 54.2, 2.88 s), precise = `k_w2` (W2; 69.8 / 56.0, 11.0 s), and precise + depth-only PBA for F1. RoMa + BA gets the same camera model from its cached tracks (`_q8k`). Benchmark: `gmr_jobs/versions_k.sh`, `roma_k.sh`, F1 `versions_f1.sh`, `roma_f1.sh`; plot `plot_roma.py` | `workspace/tto/<m>/gmrv_all/` |
+
+### The first versions on all 81 benchmark scenes (2026-12-06, RTX 5090; chosen on DéjàView dev only)
+
+Pose AUC@3 mean over the 5 sets (HiRoom / 7-Scenes / ScanNet++ / DTU-64 / ETH3D), AUC@1, AUC@30, mean TTO s per scene.
+RoMa + BA rows are the camera-model reruns (`_q8k`, same cached tracks as `_q8`, so the same matching time).
+
+| model | method | TTO s | AUC@3 | per set | AUC@1 | AUC@30 |
+|---|---|---|---|---|---|---|
+| DéjàView | GMR turbo `k_e2s3_288` | 0.73 | 79.0 | 82.8 / 26.9 / 89.9 / 98.8 / 96.5 | 47.9 | 96.3 |
+| DéjàView | GMR fast `k_m288` | 1.35 | 81.2 | 85.7 / 27.1 / 95.0 / 99.9 / 98.2 | 53.7 | 96.6 |
+| DéjàView | GMR base `k_m384` | 2.36 | **82.2** | 89.8 / 26.7 / 95.4 / 99.9 / 99.0 | 58.3 | 96.8 |
+| DéjàView | GMR precise `k_w2` | 8.66 | 81.6 | 87.3 / 26.2 / 95.5 / 100 / 99.3 | 58.8 | 96.5 |
+| DéjàView | W2, first camera model (`a_d3_w2`) | 8.72 | 80.4 | 87.9 / 27.6 / 95.9 / 100 / 90.7 | – | 96.5 |
+| DéjàView | RoMa turbo / fast / base / precise + BA (`_q8k`) | 12.5 / 18.2 / 26.4 / 129 | 69.7 / 69.3 / 69.5 / 68.9 | turbo: 68.6 / 26.5 / 82.2 / 99.5 / 71.9 | 37.7 / 40.4 / 40.9 / 39.2 | 94.6 / 93.7 / 93.8 / 93.9 |
+| DA3-SMALL | GMR turbo / fast / base | 0.73 / 1.35 / 2.35 | 62.7 / 68.1 / 69.1 | base: 65.6 / 25.3 / 69.3 / 100 / 85.4 | 34.9 / 39.4 / 44.6 | 89.2 / 91.2 / 90.9 |
+| DA3-SMALL | GMR precise `k_w2` | 8.67 | **76.7** | 82.7 / 26.4 / 81.2 / 100 / 93.3 | 54.9 | 94.0 |
+| DA3-SMALL | W2, first camera model | 8.75 | 76.0 | 84.9 / 26.6 / 83.1 / 100 / 85.4 | – | 94.1 |
+| DA3-SMALL | RoMa turbo / fast / base / precise + BA (`_q8k`) | 12.5 / 18.2 / 26.3 / 129 | 63.9 / 64.0 / 64.0 / 62.3 | turbo: 64.4 / 26.3 / 69.8 / 99.5 / 59.5 | 34.6 / 37.6 / 39.6 / 36.8 | 91.0 / 90.0 / 89.8 / 89.4 |
+
+- DéjàView: every GMR version beats every RoMa setting by 9-13 AUC@3 at 1/17 to 1/180 of the time; the curve flattens
+  after base (precise 81.6 < base 82.2; AUC@1 58.8 vs 58.3), as the dev set predicted (69.8 = 69.8).
+- DA3-SMALL: the one-round versions lose much more (HiRoom 55-66, ScanNet++ 59-70 vs W2's 83 / 81): SMALL's larger
+  errors need W2's wide first round, which the DéjàView dev set did not show (SMALL dev batch `gmr_jobs/dev/small.txt`).
+- Camera model vs the first one (same matching): W2 DéjàView 80.4 → 81.6 (ETH3D +8.6, HiRoom −0.6, ScanNet++ −0.4,
+  7-Scenes −1.4), SMALL 76.0 → 76.7; RoMa + BA moves little (DéjàView 69.8 → 69.7: ETH3D +2.5, HiRoom −1.8; SMALL
+  62.7 → 63.9 for turbo). The BA's principal point (GMR base, DéjàView) vs the benchmark GT at prediction size: DTU
+  9.1 → 1.9 px, ETH3D 1.8 → 1.0, but HiRoom 0.8 → 1.2, ScanNet++ 0.8 → 1.8, 7-Scenes 0.4 → 4.1 (median): a small drift
+  where the start was already right. Ablation on the benchmark (DéjàView base without it / with k2 only):
+  `m384_nok`, `m384_k2` (job 5310).
+- Recon F1 (HiRoom / 7-Scenes / ScanNet++ / ETH3D, unposed), DA3-SMALL (alone 32.3): turbo 54.1, fast 54.9, base 54.6,
+  precise 57.7 (60.4 / 44.1 / 54.3 / 71.9), + depth PBA 59.8 (66.1 / 45.1 / 55.1 / 72.8); first camera model W2 58.3
+  (62.2 / 42.8 / 57.0 / 71.3), + PBA 61.2 (68.5 / 43.9 / 58.1 / 74.3). RoMa + BA (same camera model) 53.2-53.5. The free
+  camera model costs SMALL F1 on HiRoom (−2.4) and ScanNet++ (−2.7) where its pose also dropped (84.9 → 82.7, 83.1 →
+  81.2): the principal point drift seen above, or k2 (dev: `a_k2` alone lost 12-Scenes 10.1 → 8.9).
+- Recon F1, DéjàView (alone 67.7): turbo **73.0** (81.9 / 50.1 / 76.2 / 83.8), fast 74.4, base 74.2, precise 73.1;
+  RoMa + BA 67.2-69.5. Depth-only PBA after precise now lowers it (73.1 → 72.0; ScanNet++ 76.9 → 73.5), where it
+  lifted the first camera model's W2 73.2 → 73.5: the BA's distortion is larger now (ScanNet++ k +0.06 / k2 −0.07,
+  ETH3D k −0.10 / k2 +0.07, every scene; first model k +0.02 / −0.04) and PBA (`radial=false`) refits the depth under a
+  pinhole model; the saved predictions carry only f, cx, cy, and so does the evaluator's fusion. Not in the figure.
+- RoMa + BA with free intrinsics diverged on single DA3-SMALL scenes (ETH3D office: camera spread 10x, frame depths
+  up to 23 km after the per-frame depth fit; ScanNet++ 9071e139d9, c4c04e6d6c); the ETH3D one killed the F1 fusion
+  at 48 GB (no depth truncation for ETH3D) and again at 56 GB (job 5299); the plot uses that setting's `_q8` F1 (footnote). No GMR run has such blow-ups (51 non-HiRoom
+  scenes checked).
+
+### Second version family: the wide stage for both models (2026-12-06, dev, RTX 5090)
+
+DA3-SMALL dev (`gmr_jobs/dev/small.txt`, alone 11.5 / AUC@30 50.6) and the same candidates on DéjàView dev
+(`lite_dvlt.txt`), all with the camera model; mean AUC@3 / AUC@1 / AUC@30 at TTO s (tables
+`results/gmr/dev_versions_{DA3-SMALL,dvlt}.md`):
+
+| candidate | DA3-SMALL dev | DéjàView dev |
+|---|---|---|
+| first turbo `e2s3_288` (4@2,4,2, 288 px, every 2nd source) | 55.2 / 38.1 / 70.5 at 0.93 | 69.0 / 48.7 / 93.0 at 0.90 |
+| `wide288_e2` (4@4,4@2,4,2 instead) | **56.0** / 38.0 / **72.5** at 0.93 | 68.8 / 47.0 / 93.0 at 0.95 |
+| first fast `m288` | 57.8 / 42.6 / 71.8 at 1.62 | 69.7 / 51.5 / 93.0 at 1.66 |
+| `wide288` | 57.8 / 41.9 / **74.0** at 1.74 | 69.7 / 51.3 / 93.2 at 1.76 |
+| W2-lite 288, every 2nd source `lite288_e2` | 58.4 / 41.8 / 73.6 at 1.60 | 69.0 / 49.7 / 92.7 at 1.64 |
+| first base `m384` | 58.0 / 45.6 / 70.7 at 2.85 | 69.8 / 54.2 / 93.0 at 2.88 |
+| W2-lite 288 `lite288` (wide round 240x320, then 4@2,4,2 at 288x384, 15 + 15 it) | 60.6 / 45.8 / 75.7 at 2.96 | 69.4 / 51.9 / 92.8 at 3.03 |
+| W2-lite 384 `lite384` (second round at 384x512) | **60.8** / 47.5 / **75.9** at 4.20 | 69.6 / 54.9 / 93.0 at 4.26 |
+| W2 (`k_w2`) | 60.4 / **49.3** / 75.3 at 10.5 | 69.8 / 56.0 / 92.9 at 11.0 |
+
+- The wide stage (refiner 4 at 1/4 resolution) costs nothing on DéjàView (±0.2 AUC@3) and lifts SMALL's AUC@30 by 2-5:
+  SMALL's benchmark loss was in large errors (HiRoom, ScanNet++), which dev has no counterpart for, so AUC@30 is the
+  dev signal to watch for it. W2-lite 384 reaches W2's AUC@3 / AUC@30 on both models at 40 % of the time; W2 keeps
+  the best AUC@1.
+- **Wide family** (`gmr_jobs/versions_v2.sh`): turbo `v_wide288_e2`, fast `v_wide288`, base `v_lite384`, precise
+  `k_w2`. First submitted as one family for both models; on the benchmark DéjàView's turbo then dropped 79.0 → 75.5
+  (HiRoom 82.8 → 71.9, ScanNet++ 89.9 → 85.0, ETH3D 96.5 → 95.8; AUC@1 47.9 → 43.2, 0.79 s): with a good start the
+  1/4-resolution stage adds wrong matches on HiRoom's textureless synthetic rooms that the finer stages of one round
+  don't undo (W2's second round mostly does: HiRoom 87.3). **Versions are now chosen per model by its own dev
+  results**, which already ranked the one-round family first for DéjàView (equal or better at every budget) and the wide
+  family for SMALL; this switch was made after seeing the DéjàView turbo benchmark number above. DéjàView: `k_e2s3_288`,
+  `k_m288`, `k_m384`, `k_w2`; DA3-SMALL: `v_wide288_e2`, `v_wide288`, `v_lite384`, `k_w2` (job 5309). The other
+  family's pose (DéjàView `v_wide288`, `v_lite384`) and the camera ablation on DéjàView base (`m384_nok`, `m384_k2`):
+  job 5310.
+- `gmr_ba.py version=<name>` runs a version: `turbo`, `fast`, `base` (one-round family), `turbo_wide`, `fast_wide`,
+  `base_wide` (wide family), `precise` (W2); checked equal to the saved configs of the benchmark runs. `preset=` keeps
+  the first operating points of 2026-12-05 (the dev batch files and `versions_k.sh` build on `preset=turbo`).
+- What the dev set misses: no HiRoom / ScanNet++ counterpart, and those decide between the families. A synthetic
+  indoor dev set (Hypersim scenes outside the refiner training) would have caught it.
+
+### Final versions on all 81 benchmark scenes (2026-12-06, RTX 5090; figure `results/gmr/roma_compute.png`)
+
+Chosen per model on its dev results; `gmr_ba.py version=<name>`. Total time = forward + TTO per scene. AUC@3 per set
+HiRoom / 7-Scenes / ScanNet++ / DTU-64 / ETH3D; F1 over HiRoom / 7-Scenes / ScanNet++ / ETH3D (unposed).
+
+| model | version (run) | TTO s | AUC@3 | per set | AUC@1 | AUC@30 | F1 |
+|---|---|---|---|---|---|---|---|
+| DéjàView | alone | 0 | 58.7 | 76.6 / 29.7 / 72.0 / 79.5 / 35.9 | – | 94.0 | 67.7 |
+| DéjàView | turbo (`k_e2s3_288`) | 0.73 | 79.0 | 82.8 / 26.9 / 89.9 / 98.8 / 96.5 | 47.9 | 96.3 | 73.0 |
+| DéjàView | fast (`k_m288`) | 1.35 | 81.2 | 85.7 / 27.1 / 95.0 / 99.9 / 98.2 | 53.7 | 96.6 | **74.4** |
+| DéjàView | base (`k_m384`) | 2.36 | **82.2** | 89.8 / 26.7 / 95.4 / 99.9 / 99.0 | 58.3 | 96.8 | 74.2 |
+| DéjàView | precise (`k_w2`) | 8.66 | 81.6 | 87.3 / 26.2 / 95.5 / 100 / 99.3 | 58.8 | 96.5 | 73.1 |
+| DéjàView | RoMa + BA, best setting | 12.5 | 69.7 | 68.6 / 26.5 / 82.2 / 99.5 / 71.9 | 37.7 | 94.6 | 69.5 |
+| DA3-SMALL | alone | 0 | 14.4 | 9.4 / 14.6 / 8.9 / 30.6 / 8.6 | – | 75.0 | 32.3 |
+| DA3-SMALL | turbo_wide (`v_wide288_e2`) | 0.77 | 65.4 | 56.3 / 24.8 / 64.0 / 96.8 / 85.0 | 37.3 | 90.6 | 55.1 |
+| DA3-SMALL | fast_wide (`v_wide288`) | 1.44 | 69.8 | 61.4 / 25.8 / 73.3 / 99.9 / 88.3 | 40.2 | 92.6 | 56.9 |
+| DA3-SMALL | base_wide (`v_lite384`) | 3.47 | 75.9 | 76.2 / 26.6 / 84.4 / 100 / 92.4 | 51.4 | 94.0 | **57.7** |
+| DA3-SMALL | precise (`k_w2`) | 8.67 | **76.7** | 82.7 / 26.4 / 81.2 / 100 / 93.3 | 54.9 | 94.0 | **57.7** |
+| DA3-SMALL | RoMa + BA, best setting | 18.2 | 64.0 | 68.4 / 26.3 / 67.7 / 99.9 / 57.8 | 37.6 | 90.0 | 53.5 |
+
+- Every version beats every RoMa v2 + BA setting on AUC@3, AUC@30 and F1, in 1/17 (turbo) to 1/1.4 (precise) of
+  the TTO time of RoMa's fastest setting (turbo, 12.5 s). DA3-SMALL + GMR turbo_wide (1.1 s total) beats DéjàView alone
+  (58.7 at 1.0 s) on pose, not on F1 (55.1 vs 67.7: SMALL's depth).
+- The other family on the benchmark: DéjàView with the wide family 75.5 / 79.7 / 81.0 (HiRoom 71.9 / 79.3 / 84.7),
+  DA3-SMALL with the one-round family 62.7 / 68.1 / 69.1 (HiRoom 55.1 / 61.5 / 65.6): the per-model dev choice was right
+  for both, and the gap is HiRoom / ScanNet++ either way.
+- Camera-model ablation on DéjàView base (`k_m384`, 82.2, AUC@1 58.3): without it (`m384_nok`) 80.1 (88.0 / 27.8 /
+  95.6 / 100 / 89.2, AUC@1 45.3); k2 only (`m384_k2`) 81.9 (90.5 / 27.9 / 95.8 / 100 / 95.2, AUC@1 48.8). k2: +1.8
+  AUC@3 (ETH3D +6.0, HiRoom +2.5); the principal point: +0.3 AUC@3, +9.5 AUC@1 (ETH3D +3.8, DTU precision), at a cost
+  on HiRoom (−0.7), 7-Scenes (−1.2), ScanNet++ (−0.4), where the start's principal point was already right.
+- DéjàView: precise (W2) is below base on AUC@3 (HiRoom 87.3 vs 89.8: W2's wide first round) and only +0.5 AUC@1.
+  Precise candidates without the wide round, DéjàView dev (`gmr_jobs/dev/prec_dvlt.txt`), AUC@3 / AUC@1 at TTO s:
+  one big round at 384x512 (10 neighbours, 1024 points, 25 it) 69.9 / 55.2 at 7.6; two rounds 288 → 384 (`p_n2_288`:
+  4@2,4,2 then 4@2,4,4,2 with 10 neighbours, 1024 points, 25 it) **70.0 / 56.1 at 9.2**; the same 384 → 384 69.8 /
+  55.8 at 10.5, and its small version 69.7 / 55.3 at 5.7; vs base 69.8 / 54.2 at 2.9 and W2 69.8 / 56.0 at 11.0.
+  `p_n2_288` = W2's dev precision without the wide round. Benchmark `k_n2_288`: 81.2 (85.1 / 26.3 / 95.4 / 99.9 /
+  99.3), AUC@1 59.0, AUC@30 96.5, F1 73.0 at 7.6 s = W2 (81.6, AUC@1 58.8, F1 73.1 at 8.7 s): the wide round is not
+  what keeps precise below base on HiRoom (85.1 here, base 89.8); more points / neighbours / iterations at 384 px
+  lower HiRoom (`p_n1big` style) for no gain elsewhere. Precise stays W2 for both models (decided before this run);
+  `k_n2_288` is in the table as an alternative. **The accurate end is saturated on both dev and benchmark: base is
+  DéjàView's best AUC@3, precise adds only AUC@1 (+0.5-0.7).**
+
 ## Open / don't repeat
 
 - Pitfall: `gmr_ba.py subset=held-out` drops the first DEV[ds] scenes of the source; with a held-out-only source
