@@ -42,8 +42,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = "workspace/tto"
 DEFAULTS = {
     # label=dir pairs; dir holds model_results/<dataset>/<scene>/unposed/exports/{mini_npz/results.npz,gt_meta.npz}
-    "states": f"S_raw=workspace/evaluation/DA3-SMALL,S_bp=workspace/tto/DA3-SMALL/bp25,B_raw=workspace/evaluation/DA3-BASE,"
-              f"L_raw=workspace/evaluation/DA3-LARGE-1.1,D_raw=workspace/evaluation/dvlt",
+    "states": "S_raw=workspace/evaluation/DA3-SMALL,S_bp=workspace/tto/DA3-SMALL/bp25,B_raw=workspace/evaluation/DA3-BASE,"
+              "L_raw=workspace/evaluation/DA3-LARGE-1.1,D_raw=workspace/evaluation/dvlt",
     "datasets": "hiroom,scannetpp,eth3d",
     "subset": "dev",  # dev | held-out | all
     "src_frames": 8,  # source frames per scene (evenly spaced)
@@ -170,7 +170,7 @@ def eval_scene(m, files, gtm, preds, cfg):
             if cfg["affine"]:
                 A = torch.cat([su / torch.tensor([W, H], device=dev), torch.ones_like(su[:, :1])], 1).double()  # [P, 3]
                 ea = torch.zeros_like(r["e0"])
-                pos, off = [], 0
+                off = 0
                 for b in range(B):
                     vb = vis[b]
                     n = int(vb.sum())

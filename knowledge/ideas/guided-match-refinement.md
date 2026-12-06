@@ -1,7 +1,7 @@
 # Geometry-guided match refinement (GMR): the feed-forward geometry as the coarse matcher, a small learned refiner, then BA
 
-Status: **open, positive: scaled up (2026-11-29, RTX 5090): from the raw prediction, no benchmark scene in training, held-out SMALL / BASE / LARGE / DéjàView 76.6 / 78.7 / 80.9 / 80.9; before (11-25, 3080): clean-fold refiners from B′ 71.5 / 76.7 / 80.2 vs B′ 44.1 / 57.0 / 69.9; write-up `reports/Geometry-guided match refinement.md`)** · Area: TTO method /
-learned refinement step · Updated 2026-12-05
+Status: **open, positive: scaled up (2026-11-29, RTX 5090): from the raw prediction, no benchmark scene in training, held-out SMALL / BASE / LARGE / DéjàView 76.6 / 78.7 / 80.9 / 80.9; before (11-25, 3080): clean-fold refiners from B′ 71.5 / 76.7 / 80.2 vs B′ 44.1 / 57.0 / 69.9; write-up `reports/Geometry-guided match refinement.md`; 2026-12-06: four versions per model on all 81 scenes, every one above every RoMa v2 + BA setting, section "Final versions")** · Area: TTO method /
+learned refinement step · Updated 2026-12-06
 
 **Answer.** Yes. Feeding the feed-forward geometric warp to RoMa v2's refiners and running BA works only once the 1/4
 refiner is fine-tuned on feed-forward errors (15 min). With RoMa's weights it captures only errors of ≤ 2-3 px. Fine-tuned,
@@ -20,6 +20,16 @@ as D3 within noise; dropping the 1/1 stage from W2's full round saves 11 % at th
 Below ~3 s per scene, B′ + one cheap GMR round is better than starting from raw (held-out SMALL 69.6 at 2.1 s). DA3-SMALL's own head
 maps (tokens, DPT levels) in refiner 4 don't help: instead of VGG worse everywhere, next to it a better match benchmark
 but W2 −3.4 on dev (3 seeds, all HiRoom), so VGG stays (section "own features", 2026-11-30).
+
+**Answer after the versions (2026-12-06, sections "GMR versions on the development set" to "Final versions").** Four
+versions per model (`gmr_ba.py version=<name>`, chosen on each model's own dev results), all 81 scenes, AUC@3 / F1 at
+TTO s: DéjàView turbo 79.0 / 73.0 at 0.73, fast 81.2 / 74.4 at 1.35, base 82.2 / 74.2 at 2.36, precise (W2) 81.6 / 73.1
+at 8.7; DA3-SMALL turbo_wide 65.4 / 55.1 at 0.77, fast_wide 69.8 / 56.9 at 1.44, base_wide 75.9 / 57.7 at 3.5, precise
+76.7 / 57.7 at 8.7; RoMa v2 + BA at best 69.7 / 69.5 (DéjàView) and 64.0 / 53.5 (SMALL) at 12.5-129 s. What made the
+difference: the camera model in the BA (k r² + k2 r⁴, shared principal point; ETH3D's DSLR lens and DTU's principal
+point), every 2nd frame a source (half the time), and for SMALL the wide 1/4-resolution stage first. The accurate end
+is saturated (nothing beat W2 on dev; DéjàView's base beats precise on the benchmark), and the dev set has no HiRoom /
+ScanNet++ counterpart, which is where the two families differ.
 
 **Idea.** A dense matcher such as RoMa v2 is a large coarse stage (DINOv3 ViT-L descriptor + transformer matcher, warp at
 1/16) followed by three small convolutional refiners (1/4, 1/2, 1/1 on VGG19-BN features; local correlation of ±3 cells at
@@ -367,6 +377,23 @@ HiRoom / 7-Scenes / ScanNet++ / DTU-64 / ETH3D; F1 over HiRoom / 7-Scenes / Scan
   (`sba_ho/*`) use `subset=all`. `t_ark_ho` was first run with the wrong subset (37 of 59 scenes), `t_a_ho3` too (13).
 
 - More rounds with the same stages and Cauchy 0.5 px don't help (matches near the current geometry dominate).
+- Open (2026-12-06): depth-only PBA at the end (`radial=false`) ignores the BA's k / k2 and lowers DéjàView's F1
+  with the camera model (73.1 → 72.0); it needs the BA's distortion. The dev set needs a HiRoom / ScanNet++ counterpart
+  (Hypersim scenes outside the refiner training) to choose between the version families without the benchmark.
+- Don't repeat: more matching budget after W2 (neighbours, points, iterations, a third round, 768x1024), batched
+  source frames (`src_batch`, no speed-up), pre-alignment by PBA or VGG-feature BA before GMR with refiner d3.
 
 Related: [fast-sparse-ba](fast-sparse-ba.md), [learned-refinement-step](learned-refinement-step.md),
 [depth-bottleneck](depth-bottleneck.md), [correspondences-in-pba](correspondences-in-pba.md), [track-ba](track-ba.md)
+
+Code: the one-off job scripts of the scale-up and versions experiments were removed in the merge cleanup of 2026-12-06;
+the last version is at commit `6829ebb` (`git show 6829ebb:scripts/gmr_jobs/<name>`): phase 0 and the ARKit-only
+refiner (`slurm_gmr_p0.sh`, `slurm_gmr_ark.sh`, `gmr_jobs/p0_tail.sh`, `d0.sh`), W1 / W2 ablations and cost (`w1a.sh`,
+`w2b.sh`, `w2c.sh`, `w2cheap.sh`, `w2cheap2.sh`, `ho_cost.sh`), W3 (`w3diag.sh`, `w3seed.sh`, `w3var.sh`, `w3vis.sh`),
+PBA at the end (`w2pts.sh`, `pd_f1.sh`; now `versions_f1.sh` with `+pd`), own features (`gmr_featprobe.py`,
+`ff_smoke.sh`, `ffseed.sh`), the preset smoke test (`preset_smoke.sh`) and `dev_eth3d_then.sh`. Kept: `gmr_ba.py`,
+`sba_fast.py`, training (`gmr_data.py`, `gmr_prep_hypersim.py`, `gmr_prep_tartanair.py`, `gmr_states.py`,
+`gmr_train2.py`, `slurm_gmr_states.sh`, `slurm_gmr_train.sh`, `gmr_eval.py`; `gmr_wide.py` and `gmr_ffeat.py` stay
+because `gmr_ba.py` loads their checkpoints), the dev set (`dev_datasets.py`, `devset/`), the versions and RoMa
+baselines (`gmr_jobs/versions_*.sh`, `dev_batch.sh` + `dev/*.txt`, `roma_settings.sh`, `roma_k.sh`, `roma_f1.sh`,
+`w2_all.sh`, `w2p.sh`, `ho_eval.sh`) and the plots (`plot_gmrv.py`, `plot_roma.py`).

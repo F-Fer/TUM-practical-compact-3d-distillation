@@ -42,7 +42,7 @@ Status: adopted | rejected | open | partly (<what>) | superseded by <file> · Ar
 Related: [other](other.md)
 ```
 
-## Current best (2026-11-10; GMR 2026-11-29)
+## Current best (2026-11-10; GMR 2026-12-06)
 
 **Dev** (22 scenes, one seed, RTX 5090, compute plot `results/pba/figures5/compute_all_models.png`): AUC@3 / F1 (4 sets)
 at total seconds per scene (DA3 forward + TTO). Configurations in [pba-method](ideas/pba-method.md).
@@ -132,9 +132,11 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
     no benchmark scene in training) it runs from the raw prediction without B′ (W2) and beats the benchmark-trained
     refiners held-out. Answered on 11-29: training the 1/2 and 1/1 refiners is neutral; ARKit's LiDAR GT was the limit
     of the ARKit refiners; photometric BA at the end only helps on the depth. Open:
-    - matched compute (W2 9.2 s per held-out scene on the 5090, 70-75 % of it matching; without the 1/1 stage the
-      same at −11 %, with 6 nbr / 512 pts −1.9 at 60 % of the time; below ~3 s B′ + one cheap round wins, dev 67.8 at 1.9 s; held-out
-      SMALL: B′ + cheap round 69.6 at 2.1 s, B′ + full round 73.5 at 7.9 s, from raw 75.7 at 5.4 s and 76.4 at 8.2 s);
+    - matched compute: answered by the versions (12-06, "Current best"): 0.7-8.7 s of TTO per scene, the camera model
+      in the BA and every 2nd frame a source carry the fast end, base ≈ precise at the accurate end;
+    - depth-only PBA at the end ignores the BA's lens distortion (lowers DéjàView F1 73.1 → 72.0 with the camera model);
+    - a dev counterpart of HiRoom / ScanNet++ (Hypersim scenes outside the refiner training): the two version families
+      differ only there;
     - the wide recurrent refiner (W3): more reach and the best match benchmark, but −10 on dev HiRoom in BA (3 seeds;
       a stricter `vis_thresh` doesn't help);
     - longer training is saturated (D4, 24k steps: = D3 within noise);
