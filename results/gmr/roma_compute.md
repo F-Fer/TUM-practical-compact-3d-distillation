@@ -6,6 +6,8 @@ GMR: the versions chosen per model on its dev results (DéjàView: one round of 
 
 Total time = feed-forward forward pass + TTO per scene (mean); AUC over 5 sets (HiRoom, 7-Scenes, ScanNet++, DTU-64, ETH3D), recon F1 (unposed) over 4 (no DTU). Per-set AUC@3 in the last columns.
 
+COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, mapping on 16 CPU cores, one shared RADIAL camera per scene, otherwise COLMAP's defaults (principal point fixed; "pp refined": refined in the mappers' BA); time = SIFT + matching + mapping.
+
 | model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | hiroom | 7scenes | scannetpp | dtu64 | eth3d |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | DA3-SMALL | feed-forward | alone | 0.37 | 0.00 | 14.4 | 75.0 | 32.3 | 9.4 | 14.6 | 8.9 | 30.6 | 8.6 |
@@ -47,5 +49,13 @@ Total time = feed-forward forward pass + TTO per scene (mean); AUC over 5 sets (
 | DéjàView | GMR | precise | 9.62 | 8.66 | 81.6 | 96.5 | 73.1 | 87.3 | 26.2 | 95.5 | 100.0 | 99.3 |
 | DéjàView | GMR | precise + depth PBA | 9.75 | 8.79 | 81.6 | 96.5 | 72.0 | 87.3 | 26.2 | 95.5 | 100.0 | 99.3 |
 | DéjàView | GMR (alternative) | precise, no wide round | 8.52 | 7.56 | 81.2 | 96.5 | 73.0 | 85.1 | 26.3 | 95.4 | 99.9 | 99.3 |
+| – | COLMAP | incremental | 26.40 | 26.40 | 63.8 | 79.5 | – | 40.7 | 24.0 | 60.6 | 99.9 | 94.0 |
+| – | COLMAP | global | 23.54 | 23.54 | 58.7 | 77.7 | – | 41.7 | 27.3 | 45.5 | 100.0 | 79.3 |
+| – | COLMAP | incremental, pp refined | 27.22 | 27.22 | 63.6 | 79.2 | – | 40.7 | 23.6 | 59.5 | 97.0 | 97.3 |
+| – | COLMAP | global, pp refined | 23.79 | 23.79 | 58.6 | 77.0 | – | 41.5 | 26.3 | 45.9 | 97.5 | 81.9 |
 
 - DA3-SMALL RoMa + BA turbo: F1 of the `turbo_q8` run (one radial coefficient); the `_q8k` BA diverged on ETH3D office (depths up to 23 km) and its fusion was killed at 56 GB RAM.
+- COLMAP incremental: frames registered (%) hiroom 72.2, 7scenes 99.6, scannetpp 80.2, dtu64 100.0, eth3d 98.9; a pair with an unregistered frame counts as a failure.
+- COLMAP global: frames registered (%) hiroom 89.0, 7scenes 100.0, scannetpp 99.4, dtu64 100.0, eth3d 99.7; a pair with an unregistered frame counts as a failure.
+- COLMAP incremental, pp refined: frames registered (%) hiroom 72.4, 7scenes 99.6, scannetpp 80.2, dtu64 100.0, eth3d 98.9; a pair with an unregistered frame counts as a failure.
+- COLMAP global, pp refined: frames registered (%) hiroom 89.0, 7scenes 100.0, scannetpp 99.4, dtu64 100.0, eth3d 99.7; a pair with an unregistered frame counts as a failure.

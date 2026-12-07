@@ -63,7 +63,7 @@ NOW_FIXED = {"impl": "analytic", "lm_impl": "analytic", "lm_solver": "dense32", 
              # options of the lpba branch removed on 2026-11-26 (last version at commit 107ea16), at their inert defaults
              "depth_basis": "", "basis_grid": 0, "w_smooth": 0.0, "grid_levels": "", "grid_proj": False,
              "grid_proj_w": 1000.0, "pose_prior_oracle": 0.0}
-MODEL_RE = re.compile(r"^(DA3-|dvlt|VGGT|Pi3|pilot_)")
+MODEL_RE = re.compile(r"^(DA3-|dvlt|VGGT|Pi3|pilot_|colmap$)")  # colmap: SfM from scratch (colmap_sfm.py), no model
 
 
 def load(path):

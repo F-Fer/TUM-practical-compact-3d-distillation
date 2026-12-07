@@ -9,8 +9,11 @@ workspace/tto/<model>/gmrv_all/<run>, per model: DéjàView gmr_jobs/versions_k.
 versions_v2.sh; the other family in the table only) and precise + depth-only PBA (_pd); the first GMR
 reference W2 without the camera model (workspace/tto/<model>/gmr/a_d3_w2[_pd], gmr_jobs/w2_all.sh) in the table
 only once the versions exist. All 81 pose scenes; recon F1 on HiRoom, 7-Scenes, ScanNet++ and ETH3D (recon_unposed).
-A run is drawn only when it covers every scene; the figure shows the camera-model RoMa runs when all four are there.
-Writes roma_compute.png and roma_compute.md (the numbers of the figure). knowledge: fast-sparse-ba, guided-match-refinement.
+COLMAP from scratch (scripts/colmap_sfm.py, workspace/tto/colmap/<mapper>[_pp]; no model, the same values next to both,
+its time = SIFT + matching + mapping): the default incremental and global mapper in the figure, the variants that refine
+the principal point in the table. A run is drawn only when it covers every scene; the figure shows the camera-model RoMa
+runs when all four are there. Writes roma_compute.png and roma_compute.md (the numbers of the figure).
+knowledge: fast-sparse-ba, guided-match-refinement, colmap-baseline.
 """
 
 import json
@@ -38,6 +41,10 @@ EXTRA = {"dvlt": [("precise, no wide round", "k_n2_288")], "DA3-SMALL": []}
 MODELS = {"DA3-SMALL": ("DA3-SMALL", "#2a78d6", 0.37), "dvlt": ("DéjàView", "#eda100", 0.96)}
 # DA3-SMALL's own recon F1 (results/da3_bench/DA3-SMALL/comparison.md, tum1): no recon JSONs on tum2
 FF_F1 = {"DA3-SMALL": {"hiroom": 18.47, "7scenes": 38.99, "scannetpp": 32.89, "eth3d": 38.98}}
+# COLMAP (scripts/colmap_sfm.py): label, run dir in workspace/tto/colmap, drawn in the figure
+COLMAP = [("incremental", "incremental", True), ("global", "global", True),
+          ("incremental, pp refined", "incremental_pp", False), ("global, pp refined", "global_pp", False)]
+COLMAP_COL = "#52514e"  # neutral: a reference without a feed-forward model
 INK, MUTED, GRID, SURFACE, AXIS = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb", "#a8a7a1"
 
 
@@ -63,6 +70,20 @@ def pose_run(run, need):
            for k in ("auc03", "auc30", "auc03_init", "auc30_init")}
     out["tto_s"] = np.mean([v["opt_s"] for d in POSE for v in per[d].values()])
     return out
+
+
+def colmap_run(run, need):
+    """Per-dataset means of a COLMAP run (colmap_score.py), registration rate per set and mean time; None unless complete."""
+    per = {d: load(f"{run}/metric_results/{d}_pba.json") for d in POSE}
+    if any(per[d] is None or len(per[d]) != need[d] for d in POSE):
+        return None
+    out = {k: {d: 100 * np.mean([v[k] for v in per[d].values()]) for d in POSE} for k in ("auc03", "auc30", "reg_rate")}
+    out["tto_s"] = np.mean([v["opt_s"] for d in POSE for v in per[d].values()])
+    return out
+
+
+def name(m):
+    return MODELS[m][0] if m in MODELS else "–"
 
 
 def f1_of(run, need):
@@ -122,6 +143,14 @@ def collect():
             gmr_rows(f"{REPO}/workspace/tto/{m}/gmrv_all/{run}", "GMR", lab)
         for lab, run in EXTRA[m]:
             gmr_rows(f"{REPO}/workspace/tto/{m}/gmrv_all/{run}", "GMR (alternative)", lab)
+    need = n_scenes("dvlt")  # the same 81 scenes for every model
+    for lab, d, _ in COLMAP:
+        c = colmap_run(f"{REPO}/workspace/tto/colmap/{d}", need)
+        if c is None:
+            continue
+        rows.append(("colmap", "COLMAP", lab, c["tto_s"], c["tto_s"], c["auc03"], c["auc30"], None))
+        NOTES.append(f"COLMAP {lab}: frames registered (%) " + ", ".join(f"{k} {v:.1f}" for k, v in c["reg_rate"].items())
+                     + "; a pair with an unregistered frame counts as a failure.")
     return rows
 
 
@@ -135,10 +164,13 @@ def table(rows, path):
              "family is listed under its own name.", "",
              "Total time = feed-forward forward pass + TTO per scene (mean); AUC over 5 sets (HiRoom, 7-Scenes, "
              "ScanNet++, DTU-64, ETH3D), recon F1 (unposed) over 4 (no DTU). Per-set AUC@3 in the last columns.", "",
+             "COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, mapping on 16 CPU cores, one "
+             "shared RADIAL camera per scene, otherwise COLMAP's defaults (principal point fixed; \"pp refined\": "
+             "refined in the mappers' BA); time = SIFT + matching + mapping.", "",
              "| model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | " + " | ".join(POSE) + " |",
              "|---|---|---|---|---|---|---|---|" + "---|" * len(POSE)]
     for m, meth, lab, tot, tto, a3, a30, f1 in rows:
-        lines.append(f"| {MODELS[m][0]} | {meth} | {lab} | {tot:.2f} | {tto:.2f} | {fmt(mean(a3))} | {fmt(mean(a30))} | "
+        lines.append(f"| {name(m)} | {meth} | {lab} | {tot:.2f} | {tto:.2f} | {fmt(mean(a3))} | {fmt(mean(a30))} | "
                      f"{fmt(mean(f1) if f1 else None)} | " + " | ".join(fmt(a3[d]) for d in POSE) + " |")
     lines += [""] + [f"- {n}" for n in NOTES]
     open(path, "w").write("\n".join(lines) + "\n")
@@ -198,11 +230,20 @@ def figure(rows, path):
             ax.spines[s].set_visible(False)
         for s in ("left", "bottom"):
             ax.spines[s].set_color(AXIS)
+        for r in rows:  # COLMAP (no F1): grey squares, the defaults only (pp refined: within 0.2 AUC, table only)
+            if r[0] != "colmap" or k == 7 or not dict((lab, f) for lab, _, f in COLMAP)[r[2]]:
+                continue
+            ax.plot(r[3], mean(r[k]), "s", color=COLMAP_COL, ms=8, mec=SURFACE, mew=1.5, zorder=5)
+            # AUC@3: incremental sits on DA3-SMALL's RoMa base, whose line runs on to the right: labels to the left
+            off, ha = ((8, -3), "left") if k != 5 else (((-8, -13) if r[2] == "incremental" else (-8, -3)), "right")
+            ax.annotate("COLMAP " + r[2], (r[3], mean(r[k])), textcoords="offset points", xytext=off, ha=ha, fontsize=8,
+                        color=INK)
     handles = [plt.Line2D([], [], color=c, lw=2, marker="o", mec=SURFACE, label=n) for n, c, _ in MODELS.values()]
     handles += [plt.Line2D([], [], color=AXIS, lw=2, marker="o", mec=SURFACE, label="RoMa v2 + BA (setting)"),
                 plt.Line2D([], [], color=AXIS, lw=1.5, ls="--", marker="D", mec=SURFACE, label="GMR (version)"),
-                plt.Line2D([], [], color=AXIS, lw=0, marker="o", mfc=SURFACE, mew=2, label="feed-forward alone")]
-    fig.legend(handles=handles, loc="lower center", ncol=5, frameon=False, fontsize=9, labelcolor=INK)
+                plt.Line2D([], [], color=AXIS, lw=0, marker="o", mfc=SURFACE, mew=2, label="feed-forward alone"),
+                plt.Line2D([], [], color=COLMAP_COL, lw=0, marker="s", mec=SURFACE, ms=8, label="COLMAP (no model)")]
+    fig.legend(handles=handles, loc="lower center", ncol=6, frameon=False, fontsize=9, labelcolor=INK)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     print(f"wrote {path}")
