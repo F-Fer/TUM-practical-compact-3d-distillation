@@ -13,7 +13,8 @@ COLMAP from scratch (scripts/colmap_sfm.py, workspace/tto/colmap/<mapper>[_pp]; 
 its time = SIFT + matching + mapping): the default incremental and global mapper in the figure, the variants that refine
 the principal point in the table. A run is drawn only when it covers every scene; the figure shows the camera-model RoMa
 runs when all four are there. Writes roma_compute.png and roma_compute.md (the numbers of the figure).
-knowledge: fast-sparse-ba, guided-match-refinement, colmap-baseline.
+GLUEMAP (scripts/gluemap_run.py, workspace/tto/gluemap/<pi3|dvlt|da3-small>): triangles once a run covers every scene.
+knowledge: fast-sparse-ba, guided-match-refinement, colmap-baseline, gluemap-baseline.
 """
 
 import json
@@ -45,6 +46,10 @@ FF_F1 = {"DA3-SMALL": {"hiroom": 18.47, "7scenes": 38.99, "scannetpp": 32.89, "e
 COLMAP = [("incremental", "incremental", True), ("global", "global", True),
           ("incremental, pp refined", "incremental_pp", False), ("global, pp refined", "global_pp", False)]
 COLMAP_COL = "#52514e"  # neutral: a reference without a feed-forward model
+# GLUEMAP (scripts/gluemap_run.py, workspace/tto/gluemap/<run>): label, run, model key (colour; None: its own Pi3,
+# neutral like COLMAP). Its time is the whole pipeline per scene (retrieval, pair check, backbone on the local stars,
+# tracking, global SfM and BA), the backbone's forward passes included.
+GLUEMAP = [("Pi3 (its default)", "pi3", None), ("DéjàView", "dvlt", "dvlt"), ("DA3-SMALL", "da3-small", "DA3-SMALL")]
 INK, MUTED, GRID, SURFACE, AXIS = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb", "#a8a7a1"
 
 
@@ -83,7 +88,7 @@ def colmap_run(run, need):
 
 
 def name(m):
-    return MODELS[m][0] if m in MODELS else "–"
+    return MODELS[m][0] if m in MODELS else "Pi3" if m == "gluemap_pi3" else "–"
 
 
 def f1_of(run, need):
@@ -151,6 +156,13 @@ def collect():
         rows.append(("colmap", "COLMAP", lab, c["tto_s"], c["tto_s"], c["auc03"], c["auc30"], None))
         NOTES.append(f"COLMAP {lab}: frames registered (%) " + ", ".join(f"{k} {v:.1f}" for k, v in c["reg_rate"].items())
                      + "; a pair with an unregistered frame counts as a failure.")
+    for lab, d, m in GLUEMAP:
+        c = colmap_run(f"{REPO}/workspace/tto/gluemap/{d}", need)  # same scorer and format as COLMAP
+        if c is None:
+            continue
+        rows.append((m or "gluemap_pi3", "GLUEMAP", "", c["tto_s"], c["tto_s"], c["auc03"], c["auc30"], None))
+        NOTES.append(f"GLUEMAP with {lab}: frames registered (%) " + ", ".join(f"{k} {v:.1f}" for k, v in c["reg_rate"].items())
+                     + "; time = the whole pipeline with the backbone's forward passes.")
     return rows
 
 
@@ -167,6 +179,11 @@ def table(rows, path):
              "COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, mapping on 16 CPU cores, one "
              "shared RADIAL camera per scene, otherwise COLMAP's defaults (principal point fixed; \"pp refined\": "
              "refined in the mappers' BA); time = SIFT + matching + mapping.", "",
+             "GLUEMAP (CVPR 2026, global SfM on a feed-forward model; its defaults, SIMPLE_PINHOLE camera, except a RADIAL "
+             "camera on ETH3D's raw fisheye DSLR images, as for COLMAP; SIMPLE_PINHOLE gave Pi3 15.0 AUC@3 there): with its "
+             "own backbone Pi3 and with DéjàView / DA3-SMALL in its place (the same start as GMR); time = its whole "
+             "pipeline per scene (retrieval, Doppelgangers++ pair check, the backbone on local stars + VGGSfM "
+             "tracking, global SfM, BA).", "",
              "| model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | " + " | ".join(POSE) + " |",
              "|---|---|---|---|---|---|---|---|" + "---|" * len(POSE)]
     for m, meth, lab, tot, tto, a3, a30, f1 in rows:
@@ -177,13 +194,27 @@ def table(rows, path):
     print("\n".join(lines))
 
 
+def unstack(fig, labels, gap=10):
+    """Moves the GLUEMAP labels of a panel apart after the layout: bottom-up by their point, each at least gap pt above
+    the one below (the backbones' points can nearly coincide, e.g. at AUC@30)."""
+    fig.canvas.draw()
+    for ax in {t[0] for t in labels}:
+        prev = None
+        for _, a, x, y in sorted((t for t in labels if t[0] is ax), key=lambda t: t[3]):
+            py = ax.transData.transform((x, y))[1] * 72 / fig.dpi  # the point, in pt
+            ly = py - 3 if prev is None else max(py - 3, prev + gap)
+            a.set_position((8, ly - py))  # xytext, offset pt
+            prev = ly
+
+
 def figure(rows, path):
     plt.rcParams.update({"font.family": "DejaVu Sans"})
     fig, axes = plt.subplots(1, 3, figsize=(17, 5.4), facecolor=SURFACE)
+    labels = []  # GLUEMAP labels (axis, annotation, x, y), moved apart by unstack
     panels = [("Pose AUC@3 (%), 81 scenes", 5), ("Pose AUC@30 (%), 81 scenes", 6), ("Recon F1 (%, unposed), 4 sets", 7)]
     for ax, (title, k) in zip(axes, panels):
         ax.set_facecolor(SURFACE)
-        for m, (name, col, _) in MODELS.items():
+        for m, (_, col, _) in MODELS.items():
             mine = [r for r in rows if r[0] == m and (r[k] if k == 7 else True)]
             val = lambda r: mean(r[k])  # noqa: E731
             ff = [r for r in mine if r[1] == "feed-forward"]
@@ -218,10 +249,12 @@ def figure(rows, path):
                 dy = -3 if k != 7 else (-11 if r[2] == "W2" else 4)
                 ax.annotate("GMR " + r[2], (r[3], val(r)), textcoords="offset points", xytext=(-8, dy), ha="right", fontsize=8, color=MUTED)
         ax.set_xscale("log")
-        ax.set_xlim(0.3, 300)
+        far = any(r[1] == "GLUEMAP" for r in rows)  # GLUEMAP takes minutes per scene
+        ticks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200] + ([500, 1000] if far else [])
+        ax.set_xlim(0.3, 8000 if far else 300)  # GLUEMAP's labels go right of its triangles (left of them: RoMa, COLMAP)
         ax.margins(y=0.1)
-        ax.set_xticks([0.5, 1, 2, 5, 10, 20, 50, 100, 200])
-        ax.set_xticklabels(["0.5", "1", "2", "5", "10", "20", "50", "100", "200"])
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f"{t:g}" for t in ticks])
         ax.set_title(title, fontsize=11, color=INK, loc="left")
         ax.set_xlabel("forward + TTO time per scene (s), RTX 5090", fontsize=9, color=MUTED)
         ax.grid(color=GRID, lw=0.8)
@@ -238,13 +271,24 @@ def figure(rows, path):
             off, ha = ((8, -3), "left") if k != 5 else (((-8, -13) if r[2] == "incremental" else (-8, -3)), "right")
             ax.annotate("COLMAP " + r[2], (r[3], mean(r[k])), textcoords="offset points", xytext=off, ha=ha, fontsize=8,
                         color=INK)
+        for r in rows:  # GLUEMAP (no F1): triangles, in the backbone's colour (its own Pi3: neutral)
+            if r[1] != "GLUEMAP" or k == 7:
+                continue
+            col = MODELS[r[0]][1] if r[0] in MODELS else COLMAP_COL
+            ax.plot(r[3], mean(r[k]), "^", color=col, ms=9, mec=SURFACE, mew=1.5, zorder=5)
+            a = ax.annotate("GLUEMAP + " + name(r[0]), (r[3], mean(r[k])), textcoords="offset points", xytext=(8, -3),
+                            ha="left", fontsize=8, color=INK)
+            labels.append((ax, a, r[3], mean(r[k])))
     handles = [plt.Line2D([], [], color=c, lw=2, marker="o", mec=SURFACE, label=n) for n, c, _ in MODELS.values()]
     handles += [plt.Line2D([], [], color=AXIS, lw=2, marker="o", mec=SURFACE, label="RoMa v2 + BA (setting)"),
                 plt.Line2D([], [], color=AXIS, lw=1.5, ls="--", marker="D", mec=SURFACE, label="GMR (version)"),
                 plt.Line2D([], [], color=AXIS, lw=0, marker="o", mfc=SURFACE, mew=2, label="feed-forward alone"),
                 plt.Line2D([], [], color=COLMAP_COL, lw=0, marker="s", mec=SURFACE, ms=8, label="COLMAP (no model)")]
-    fig.legend(handles=handles, loc="lower center", ncol=6, frameon=False, fontsize=9, labelcolor=INK)
+    if any(r[1] == "GLUEMAP" for r in rows):
+        handles.append(plt.Line2D([], [], color=AXIS, lw=0, marker="^", mec=SURFACE, ms=9, label="GLUEMAP (backbone)"))
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=9, labelcolor=INK)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
+    unstack(fig, labels)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     print(f"wrote {path}")
 

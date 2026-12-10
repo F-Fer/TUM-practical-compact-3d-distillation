@@ -2139,3 +2139,8 @@ colmap,global,other,full,58.7,77.7,,,23.13,41.7,27.3,45.5,100.0,79.3,,,,,,2026-1
 colmap,global_pp,other,full,58.6,77.0,,,23.34,41.5,26.3,45.9,97.5,81.9,,,,,,2026-12-07,results/pba/runs/colmap/global_pp
 colmap,incremental,other,full,63.8,79.5,,,25.90,40.7,24.0,60.6,99.9,94.0,,,,,,2026-12-07,results/pba/runs/colmap/incremental
 colmap,incremental_pp,other,full,63.6,79.2,,,26.71,40.7,23.6,59.5,97.0,97.3,,,,,,2026-12-07,results/pba/runs/colmap/incremental_pp
+gluemap,pi3,other,full,71.5,94.7,,,301.67,70.4,25.8,75.0,99.9,86.4,,,,,,2026-12-08,results/pba/runs/gluemap/pi3
+gluemap,pi3_unfixed,other,full,71.6,94.7,,,304.14,70.4,25.8,75.7,99.9,86.4,,,,,,2026-12-08,results/pba/runs/gluemap/pi3_unfixed
+gluemap,pi3_eth3d_pinhole,other,0/0/0/0/11,15.0,78.7,,,179.48,,,,,15.0,,,,,,2026-12-08,results/pba/runs/gluemap/pi3_eth3d_pinhole
+gluemap,dvlt,other,full,73.1,94.6,,,291.39,75.1,27.4,76.7,100.0,86.1,,,,,,2026-12-08,results/pba/runs/gluemap/dvlt
+gluemap,da3-small,other,full,64.5,90.2,,,273.74,51.1,24.4,69.1,99.9,77.6,,,,,,2026-12-08,results/pba/runs/gluemap/da3-small

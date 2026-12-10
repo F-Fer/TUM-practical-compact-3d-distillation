@@ -8,6 +8,8 @@ Total time = feed-forward forward pass + TTO per scene (mean); AUC over 5 sets (
 
 COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, mapping on 16 CPU cores, one shared RADIAL camera per scene, otherwise COLMAP's defaults (principal point fixed; "pp refined": refined in the mappers' BA); time = SIFT + matching + mapping.
 
+GLUEMAP (CVPR 2026, global SfM on a feed-forward model; its defaults, SIMPLE_PINHOLE camera, except a RADIAL camera on ETH3D's raw fisheye DSLR images, as for COLMAP; SIMPLE_PINHOLE gave Pi3 15.0 AUC@3 there): with its own backbone Pi3 and with DéjàView / DA3-SMALL in its place (the same start as GMR); time = its whole pipeline per scene (retrieval, Doppelgangers++ pair check, the backbone on local stars + VGGSfM tracking, global SfM, BA).
+
 | model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | hiroom | 7scenes | scannetpp | dtu64 | eth3d |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | DA3-SMALL | feed-forward | alone | 0.37 | 0.00 | 14.4 | 75.0 | 32.3 | 9.4 | 14.6 | 8.9 | 30.6 | 8.6 |
@@ -53,9 +55,15 @@ COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, map
 | – | COLMAP | global | 23.54 | 23.54 | 58.7 | 77.7 | – | 41.7 | 27.3 | 45.5 | 100.0 | 79.3 |
 | – | COLMAP | incremental, pp refined | 27.22 | 27.22 | 63.6 | 79.2 | – | 40.7 | 23.6 | 59.5 | 97.0 | 97.3 |
 | – | COLMAP | global, pp refined | 23.79 | 23.79 | 58.6 | 77.0 | – | 41.5 | 26.3 | 45.9 | 97.5 | 81.9 |
+| Pi3 | GLUEMAP |  | 303.12 | 303.12 | 71.5 | 94.7 | – | 70.4 | 25.8 | 75.0 | 99.9 | 86.4 |
+| DéjàView | GLUEMAP |  | 292.31 | 292.31 | 73.1 | 94.6 | – | 75.1 | 27.4 | 76.7 | 100.0 | 86.1 |
+| DA3-SMALL | GLUEMAP |  | 275.10 | 275.10 | 64.5 | 90.2 | – | 51.1 | 24.4 | 69.1 | 99.9 | 77.6 |
 
 - DA3-SMALL RoMa + BA turbo: F1 of the `turbo_q8` run (one radial coefficient); the `_q8k` BA diverged on ETH3D office (depths up to 23 km) and its fusion was killed at 56 GB RAM.
 - COLMAP incremental: frames registered (%) hiroom 72.2, 7scenes 99.6, scannetpp 80.2, dtu64 100.0, eth3d 98.9; a pair with an unregistered frame counts as a failure.
 - COLMAP global: frames registered (%) hiroom 89.0, 7scenes 100.0, scannetpp 99.4, dtu64 100.0, eth3d 99.7; a pair with an unregistered frame counts as a failure.
 - COLMAP incremental, pp refined: frames registered (%) hiroom 72.4, 7scenes 99.6, scannetpp 80.2, dtu64 100.0, eth3d 98.9; a pair with an unregistered frame counts as a failure.
 - COLMAP global, pp refined: frames registered (%) hiroom 89.0, 7scenes 100.0, scannetpp 99.4, dtu64 100.0, eth3d 99.7; a pair with an unregistered frame counts as a failure.
+- GLUEMAP with Pi3 (its default): frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.
+- GLUEMAP with DéjàView: frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.
+- GLUEMAP with DA3-SMALL: frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.

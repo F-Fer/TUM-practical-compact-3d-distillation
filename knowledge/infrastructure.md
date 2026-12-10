@@ -29,6 +29,11 @@ Things that cost time once. CLAUDE.md has the setup; this is what went wrong in 
 - Our account's fair-share priority drops after a day of heavy use: a node our job frees goes to other groups first.
   Order our own pending jobs with `scontrol update jobid=<id> nice=<n>` (raising nice only), chain dependent jobs with
   `--dependency=afterany:<id>` instead of jobs that wait inside an allocation.
+- **Installing on the compute nodes** (2026-12-07, `scripts/setup_gluemap.sh`): they have internet but no `curl`
+  (download with `.venv/bin/python -c "import urllib.request; ..."`), and `nvidia-smi` fails with "Failed to
+  initialize NVML: Driver/library version mismatch" (since at least 2026-12-05) while CUDA itself works. conda /
+  micromamba detect the `__cuda` virtual package through `nvidia-smi`, so without `CONDA_OVERRIDE_CUDA=12.8` a
+  GPU PyTorch from conda-forge is unsolvable; `micromamba create -q` hides that error. They have no `git` either (pip installs from git URLs need it; conda-forge `git` in the env).
 
 ## Disks and memory
 
