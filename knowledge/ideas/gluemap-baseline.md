@@ -25,7 +25,8 @@ backbone on local star configurations at 518 px → rotation, intrinsics and sim
 track snapping and augmented BA (`gluemap_aba`). Defaults from its `configs/base.yaml` (SIMPLE_PINHOLE, one camera per
 image size).
 
-**Setup.** `scripts/setup_gluemap.sh` (Slurm; idempotent): micromamba env `/scratch/vc17/pr26rb00/envs/gluemap` from
+**Setup.** `git submodule update --init --recursive third_party/gluemap` (SALAD, Doppelgangers++, Pi3 etc. are
+nested submodules), then `scripts/setup_gluemap.sh` (Slurm; idempotent): micromamba env `/scratch/vc17/pr26rb00/envs/gluemap` from
 conda-forge (Ceres / Eigen / METIS / Boost / compilers for the C++ extension `pygluemap`, PyTorch from conda-forge with
 CUDA ≥ 12.8: GLUEMAP pins torch 2.4.1 + CUDA 12.4, which can't run on the RTX 5090), its pip pins otherwise (opencv
 headless: no libGL on the nodes), editable build, checkpoints in `/scratch/vc17/pr26rb00/gluemap/checkpoints`

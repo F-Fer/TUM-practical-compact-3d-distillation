@@ -2,7 +2,7 @@
 
 Read this first, before planning or running any experiment. One file per idea in [ideas/](ideas/), sorted by question
 rather than by session; the session reports (`results/pba/REPORT*.md` etc.) stay the long-form evidence and are cited
-by section. Updated 2026-12-05.
+by section. Updated 2026-12-11.
 
 - [evaluation.md](evaluation.md): scene sets, noise levels, timing conventions and evaluation pitfalls. Needed to read
   any number here.
@@ -89,6 +89,11 @@ precise **79.0 / 81.2 / 82.2 / 81.6** AUC@3 at 0.73 / 1.35 / 2.36 / 8.7 s TTO (F
 with the wide family (refiner 4 at 1/4 resolution first, which its larger errors need and which costs DéjàView
 HiRoom) **65.4 / 69.8 / 75.9 / 76.7** at 0.77 / 1.44 / 3.47 / 8.7 s (F1 55.1 / 56.9 / 57.7 / 57.7). RoMa v2 + BA with
 the same camera model: DéjàView 68.9-69.7 (F1 67.2-69.5), SMALL 62.3-64.0 (F1 53.2-54.6) at 12.5-129 s.
+**SfM baselines** (2026-12-11, all 81 scenes, total time per scene with image loading excluded for every method):
+COLMAP incremental 63.8 at 25 s ([colmap-baseline](ideas/colmap-baseline.md)), Glob3R 69.2 at 18 s, F1 71.8
+([glob3r-baseline](ideas/glob3r-baseline.md)), GLUEMAP Pi3 71.5 / DéjàView 73.1 at ~300 s
+([gluemap-baseline](ideas/gluemap-baseline.md)), all below every DéjàView GMR version (79.0-82.2 at 2.0-9.9 s); the
+same order on the 59 held-out scenes and without GMR's lens model ([evaluation.md](evaluation.md), fairness check).
 **Sets from 2026-12-05:** the whole DA3 benchmark is the test set; development on DTU / 12-Scenes / ETH3D scenes outside
 it ([evaluation.md](evaluation.md), "Development and test sets").
 

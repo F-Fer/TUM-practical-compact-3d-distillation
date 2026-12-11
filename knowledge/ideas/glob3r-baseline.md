@@ -14,7 +14,7 @@ them it would still be below GMR (HiRoom 73.0 vs 85.7, ScanNet++ 85.8 vs 95.0). 
 camera on the raw DSLR images (GLUEMAP: pinhole 15.0, RADIAL 86.4; untested here). Its time is 3.6 s (HiRoom) to 38 s
 (ScanNet++) per scene, image loading excluded (on ETH3D facade loading the full-resolution originals takes another 33 s).
 
-**Why.** Glob3R (Deng et al., NeurIPS 2026, arXiv 2607.09225, `third_party/Glob3R` at `553096e`, not a submodule yet)
+**Why.** Glob3R (Deng et al., NeurIPS 2026, arXiv 2607.09225, submodule `third_party/Glob3R` at `553096e`)
 starts from a feed-forward model's poses like GMR, but its matches come from a dense matching head trained on frozen
 Pi3X tokens (16 H20 GPUs, 4-5 days), not from the predicted depth and cameras. Its own ablation: the coarse warp alone
 helps little, the refinement matters (as for GMR). The midterm related-work table lists it as "to run".
@@ -25,7 +25,8 @@ keyframe -> window frames (coarse at stride 4, refined to full resolution), conf
 SALAD loop edges between keyframes -> maximum spanning tree init -> L1 + IRLS rotation averaging -> global positioning
 -> 3 BA rounds with reprojection filtering + a final BA (one shared camera: f, principal point, simple radial k1).
 
-**Setup.** `scripts/setup_glob3r.sh` (Slurm, idempotent): micromamba env `/scratch/vc17/pr26rb00/envs/glob3r` (Python
+**Setup.** `git submodule update --init --recursive third_party/Glob3R` (its PyPose / BAE / InstantSfM are
+nested submodules), then `scripts/setup_glob3r.sh` (Slurm, idempotent): micromamba env `/scratch/vc17/pr26rb00/envs/glob3r` (Python
 3.12, SuiteSparse 7.10.1, CUDA 12.8 compiler / headers and cuDSS from conda-forge, GCC 13: the nodes have no CUDA
 toolkit, no system cuDSS and no sudo; cuDSS pinned to 0.7.1.4 as in its docs: with conda-forge's default 1.0 BAE's
 `sparse_cusolve.cu` doesn't compile, job 5859), its pip pins (torch 2.9.0 + cu128, opencv headless), its pinned PyPose / BAE /

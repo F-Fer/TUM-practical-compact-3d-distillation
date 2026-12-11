@@ -102,17 +102,9 @@ def install(models, name):
     from gluemap.controllers import star_inference
     from gluemap.ff_inference.local_inference import LocalInference
 
-    dump = os.environ.get("GLUEMAP_OURS_DUMP")  # debugging: every call's indexes and outputs -> this .pt file
-    calls = []
-
     class OursLocalInference(LocalInference):
         def predict(self, batch):
             depth, conf, w2c, K = predict(name, self.model, batch["images"].to(self.device))
-            if dump:
-                calls.append({"indexes": batch.get("indexes"), "shape": tuple(batch["images"].shape),
-                              "w2c": w2c.cpu(), "K": K.cpu(), "depth": depth[:, :, ::16, ::16].cpu(),
-                              "conf": conf[:, :, ::16, ::16].cpu()})
-                torch.save(calls, dump)
             return {"depth": depth[..., None], "depth_conf": conf, "extrinsics": w2c, "intrinsics": K}
 
     original = star_inference.create_local_inference
