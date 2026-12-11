@@ -350,8 +350,8 @@ HiRoom / 7-Scenes / ScanNet++ / DTU-64 / ETH3D; F1 over HiRoom / 7-Scenes / Scan
 | DA3-SMALL | RoMa + BA, best setting | 18.2 | 64.0 | 68.4 / 26.3 / 67.7 / 99.9 / 57.8 | 37.6 | 90.0 | 53.5 |
 
 - Every version beats every RoMa v2 + BA setting on AUC@3, AUC@30 and F1, in 1/17 (turbo) to 1/1.4 (precise) of
-  the TTO time of RoMa's fastest setting (turbo, 12.5 s). DA3-SMALL + GMR turbo_wide (1.1 s total) beats DéjàView alone
-  (58.7 at 1.0 s) on pose, not on F1 (55.1 vs 67.7: SMALL's depth).
+  the TTO time of RoMa's fastest setting (turbo, 12.5 s). DA3-SMALL + GMR turbo_wide (1.2 s total) beats DéjàView alone
+  (58.7 at 1.3 s, mean forward per scene) on pose, not on F1 (55.1 vs 67.7: SMALL's depth).
 - The other family on the benchmark: DéjàView with the wide family 75.5 / 79.7 / 81.0 (HiRoom 71.9 / 79.3 / 84.7),
   DA3-SMALL with the one-round family 62.7 / 68.1 / 69.1 (HiRoom 55.1 / 61.5 / 65.6): the per-model dev choice was right
   for both, and the gap is HiRoom / ScanNet++ either way.

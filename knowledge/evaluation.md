@@ -82,6 +82,23 @@ scene lists `scripts/devset/scenes.py`; feed-forward predictions in `workspace/e
   the 5090: SMALL 0.40, BASE 0.85, LARGE-1.1 1.60, GIANT-1.1 3.10 s (dev means); full-benchmark medians 0.37 / 0.76 /
   1.54 / 2.85 s. (Checked 2026-11-10: the latest `runs.jsonl` entry of all four models is an RTX 5090 on tum2; plots
   before 11-06 used RTX 3080 forward times.)
+- **Baseline comparison** (`plot_roma.py`, `results/gmr/roma_compute.*` and the slide plots from it; since 2026-12-11):
+  total = the model's forward pass **of each scene** + TTO, **mean** over the 81 scenes (forward DéjàView 1.27 s,
+  SMALL 0.44 s). Before, the full-benchmark medians (0.96 / 0.37 s) were added to mean TTO times, which understated
+  every GMR / RoMa total by 0.31 s (DéjàView) / 0.07 s (SMALL): the 100-frame scenes take 2-3x the median. **Image
+  loading is excluded for every method:** GMR, RoMa, the forward passes and Glob3R are timed after loading; COLMAP's
+  and GLUEMAP's wall times include decoding, so the decoding time with their own readers
+  (`scripts/time_image_loading.py`, warm cache, one thread: COLMAP 1.33 s, PIL 0.97 s per scene; GMR's cv2 0.86 s,
+  ETH3D's 24 MP JPGs 3-6 s) is subtracted per scene ([colmap-baseline](ideas/colmap-baseline.md)).
+- **Fairness check of the baseline comparison** (2026-12-11): every method gets the same frames (the evaluator's
+  `gt_meta.npz` `image_files`, in order) and the same GT; none sees GT poses or intrinsics; Glob3R's retrieval order is
+  mapped back to the frame order. Re-scoring GMR with the baselines' scorer (`colmap_score.py`) reproduces its AUC
+  within 0.1. On the 59 held-out scenes the order is the same: GMR DéjàView base 83.1, GLUEMAP + DéjàView 73.6, RoMa +
+  BA turbo 72.5, GLUEMAP Pi3 70.3, Glob3R 70.2, COLMAP 63.3. Camera models differ (GMR k1 + k2 + shared principal
+  point; GLUEMAP RADIAL on ETH3D only; Glob3R k1 + principal point; COLMAP RADIAL), each baseline as released or
+  with its documented option; GMR without any lens model (`m384_nok`) still has 80.1 (ETH3D 89.2), above every
+  baseline ([guided-match-refinement](ideas/guided-match-refinement.md)). Not checked: whether RoMa v2's training data
+  overlaps ScanNet++ (it would favour GMR and RoMa + BA, which use its refiners).
 - The **first scene of each dataset** includes process warm-up (up to 16 s on the old LM path) and is replaced by the
   dataset's median (`plot_compute.py`, `index_runs.py`).
 - **GPU:** RTX 5090 on tum2 for sessions 1-4 and 7 and the compute plots; RTX 3070 for session 5 (2.5x slower on small

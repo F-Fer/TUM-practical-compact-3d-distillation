@@ -195,6 +195,7 @@ Since 2026-12-05 all 81 benchmark pose scenes are the test set, and decisions ar
 - **Photometric BA** (`scripts/run_tto_pba.py`, reports in `results/pba/`): poses, one shared focal length, a coarse depth grid and a radial lens coefficient optimised on grey-image (default) or VGG-feature (`features=vgg`) consistency between frames, Adam on blurred images then Levenberg-Marquardt; `subset=dev` runs the dev scenes.
 - **Track-based BA** (`scripts/run_tto_ba.py`): RoMa v2 or VGGSfM tracks, then pycolmap BA with a Cauchy loss. Configurations are named in `scripts/tto_configs.sh`; `camera=radial` models lens distortion (needed on ETH3D) and `depth_fit=grid` refits the depth to the BA points. Using the BA's cameras, a depth-only polish (`run_tto_pba.py init_from=<run> poses=false focal=none`) refines only the depth.
 - **Geometry-guided match refinement (GMR)** (`scripts/gmr_ba.py`, [knowledge](knowledge/ideas/guided-match-refinement.md)): the feed-forward depth and cameras give the warp between every covisible pair, RoMa v2's convolutional refiners (the 1/4 refiner fine-tuned on feed-forward errors, Hypersim + TartanAir, `scripts/gmr_train2.py`) correct it, and a GPU Levenberg-Marquardt BA with free points (`scripts/sba_fast.py`; shared focal, k r² + k2 r⁴, shared principal point) solves the cameras. `version=turbo|fast|base` (one round) and `turbo_wide|fast_wide|base_wide` (a 1/4-resolution stage first, for the less accurate DA3-SMALL) and `precise` (two rounds, W2) are the operating points of the time-vs-performance plot `results/gmr/roma_compute.png`.
+- **Baselines from scratch / with global SfM** (knowledge: [COLMAP](knowledge/ideas/colmap-baseline.md), [GLUEMAP](knowledge/ideas/gluemap-baseline.md), [Glob3R](knowledge/ideas/glob3r-baseline.md)): COLMAP 4.2 (`scripts/colmap_sfm.py`, GPU SIFT, exhaustive matching, incremental and global mapper), GLUEMAP (`scripts/gluemap_run.py`, its Pi3 or our models as the backbone) and Glob3R (`scripts/glob3r_run.py`, its released unordered preset), each in its own environment (`.venv-colmap-cuda`, `scripts/setup_gluemap.sh`, `scripts/setup_glob3r.sh`; the last two need `git submodule update --init --recursive third_party/gluemap third_party/Glob3R`). `scripts/colmap_score.py` scores all three with the evaluator's pose errors; a pair with an unregistered frame counts as a failure.
 - **BA iterations** (own solver, `scripts/ba_lm.py` with `run_tto_ba_iterations.py`, `run_tto_ba_truncated.py`, `ba_iteration_curves.py`): pycolmap can't cap the iterations or expose them, so we re-solve the dumped BA problem with the same objective, optionally with a prior on DA3's poses.
 
 ```sh
@@ -205,6 +206,11 @@ sbatch scripts/slurm_time_vggsfm.sh DA3-SMALL # VGGSfM + BA, timed on the RTX 50
 .venv/bin/python scripts/gmr_ba.py workspace/evaluation/dvlt workspace/tto/dvlt/gmr_base version=base subset=all save=1
 bash scripts/gmr_jobs/versions_k.sh dvlt      # the four DéjàView versions + recon F1 (Slurm line in the script header)
 bash scripts/gmr_jobs/versions_v2.sh DA3-SMALL
+# baselines on all 81 pose scenes (resumable per scene; Slurm logs in $SCRATCH/jobs/<name>/)
+sbatch scripts/slurm_colmap.sh hiroom,7scenes,scannetpp,dtu64,eth3d
+sbatch scripts/slurm_gluemap.sh hiroom,7scenes,scannetpp,dtu64,eth3d [model=dvlt]
+sbatch scripts/slurm_glob3r.sh default hiroom,7scenes,scannetpp,dtu64,eth3d
+.venv/bin/python scripts/plot_roma.py           # results/gmr/roma_compute.{png,md}
 ```
 
 ### Results
@@ -227,6 +233,16 @@ GMR on all 81 pose scenes (RTX 5090, AUC@3 mean over the five datasets / recon F
 |---|---|---|---|---|---|---|
 | DéjàView | 58.7 / 67.7 | 79.0 / 73.0 at 0.7 s | 81.2 / **74.4** at 1.4 s | **82.2** / 74.2 at 2.4 s | 81.6 / 73.1 at 8.7 s | 69.7 / 69.5 at 12.5 s |
 | DA3-SMALL | 14.4 / 32.3 | 65.4 / 55.1 at 0.8 s | 69.8 / 56.9 at 1.4 s | 75.9 / **57.7** at 3.5 s | **76.7** / **57.7** at 8.7 s | 64.0 / 53.5 at 18.2 s |
+
+Against the SfM baselines (all 81 pose scenes, RTX 5090, total time per scene = forward pass + optimisation, image loading excluded for every method; same frames, GT and scorer for all; `results/gmr/roma_compute.md`, fairness check in [`knowledge/evaluation.md`](knowledge/evaluation.md)):
+
+| Method | AUC@3 | AUC@30 | recon F1 | s per scene |
+|---|---|---|---|---|
+| COLMAP incremental / global | 63.8 / 58.7 | 79.5 / 77.7 | – | 25.1 / 22.2 |
+| RoMa v2 + BA from DéjàView (turbo) | 69.7 | 94.6 | 69.5 | 13.7 |
+| Glob3R (its Pi3X) | 69.2 | 92.3 | 71.8 | 18.0 |
+| GLUEMAP with its Pi3 / with DéjàView | 71.5 / 73.1 | 94.7 / 94.6 | – | 302 / 291 |
+| GMR from DéjàView, turbo / fast / base | 79.0 / 81.2 / **82.2** | 96.3 / 96.6 / **96.8** | 73.0 / **74.4** / 74.2 | 2.0 / 2.6 / 3.6 |
 
 ## References
 
