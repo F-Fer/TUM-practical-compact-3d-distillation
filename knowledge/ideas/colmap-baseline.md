@@ -1,10 +1,10 @@
 # COLMAP from scratch as the classical SfM baseline (incremental and global mapper)
-Status: answered (2026-12-07) · Area: baseline · Updated 2026-12-07
+Status: answered (2026-12-07) · Area: baseline · Updated 2026-12-11
 
 **Answer:** COLMAP from scratch with its defaults (GPU SIFT, exhaustive matching) reaches **63.8 AUC@3 / 79.5 AUC@30
-(incremental mapper)** and 58.7 / 77.7 (global mapper) over the 81 pose scenes at 23-26 s per scene: below every GMR
-version (DéjàView 79.0-82.2 at 1.7-9.6 s, DA3-SMALL 65.4-76.7 at 1.1-9.0 s) and level with RoMa v2 + BA on DA3-SMALL
-(62-65 at 12-130 s). It is only competitive on dense, textured captures (DTU 99.9, ETH3D 94.0 with the incremental
+(incremental mapper)** and 58.7 / 77.7 (global mapper) over the 81 pose scenes at 22-25 s per scene (image decoding excluded, as for every method): below every GMR
+version (DéjàView 79.0-82.2 at 2.0-9.9 s, DA3-SMALL 65.4-76.7 at 1.2-9.1 s) and level with RoMa v2 + BA on DA3-SMALL
+(62-65 at 13-130 s). It is only competitive on dense, textured captures (DTU 99.9, ETH3D 94.0 with the incremental
 mapper; GMR DéjàView 99.9 / 99.0). It fails on HiRoom's sparse views (40.7; 72 % of frames registered) and on
 ScanNet++ (incremental 60.6 with 80 % registered; global registers 99 % but 45.5, five of 20 scenes at AUC@3 ≈ 0);
 GMR DéjàView 89.8 / 95.4 there. The global mapper registers more frames than the incremental one but is less accurate
@@ -34,6 +34,7 @@ which the wheels don't have. Time = SIFT + matching + mapping per scene on a tum
 | 2026-12-07 | as above, ScanNet++ 20 scenes | incremental vs global mapper | incremental 60.6 AUC@3 (AUC@1 40.6, 80.2 % registered: 52-67 of 100 frames on the 5 worst scenes, 2-3 models each), global 45.5 (25.9, 99.4 %; 5 scenes at AUC@3 0-1 with 96-100 frames registered) at 71 / 68 s per scene; GMR DéjàView base 95.4, DA3-SMALL base 84.4 | job 5430 |
 | 2026-12-07 | as above, all 81 scenes | `refine_pp=1`: shared principal point refined in the mappers' BA (same databases) | means: incremental 63.8 → 63.6 AUC@3, global 58.7 → 58.6. DTU AUC@1 50.7 → 82.9 (incr.) / 50.8 → 83.1 (global), but scan97 AUC@3 100 → 60 / 67 (its focal was already off: 2945 vs ~2890); ETH3D incremental 94.0 → 97.3 (AUC@1 63.8 → 85.1), global 79.3 → 81.9; HiRoom, 7-Scenes, ScanNet++ within 1.1 | jobs 5433, 5434, `workspace/tto/colmap/*_pp` |
 | 2026-12-07 | all 81 scenes, mean of the 5 sets | COLMAP vs GMR / RoMa | AUC@3 / AUC@30 / s per scene: COLMAP incremental 63.8 / 79.5 / 26.4, global 58.7 / 77.7 / 23.5; GMR DéjàView turbo 79.0 / 96.3 / 1.7, base 82.2 / 96.8 / 3.3; GMR DA3-SMALL base 75.9 / 94.0 / 3.8; RoMa + BA DéjàView turbo 69.7 / 94.6 / 13.4. Metrics and poses archived in `results/pba/runs/colmap/<mapper>` | `plot_roma.py`, `knowledge/runs.csv` (model `colmap`) |
+| 2026-12-11 | all 81 scenes, `plot_roma.py` (all methods) | time convention: image loading excluded for every method (GMR, RoMa, the forward passes and Glob3R are timed after loading); COLMAP's decoding, timed with its own reader (`pycolmap.Bitmap.read` grey, `scripts/time_image_loading.py`, job 5889, VC18, warm page cache, one thread), subtracted per scene | decoding 1.33 s per scene (HiRoom 0.07, 7-Scenes 0.44, ScanNet++ 1.11, DTU 1.22, ETH3D 5.89: 24 MP DSLR JPGs); it is 72 % of `feat_s` (1.85 s mean; ETH3D 6.64), at least 0.05 s of `feat_s` is left in every scene: the single reader thread is the bottleneck of the feature step, the GPU SIFT runs alongside. COLMAP incremental 26.40 → **25.07 s**, global 23.54 → **22.20 s** (pp refined 25.89 / 22.46); AUC unchanged. The forward times of GMR's models became per-scene means at the same time (DéjàView 1.27 s instead of the median 0.96 s): GMR DéjàView 2.0-9.9 s, DA3-SMALL 1.2-9.1 s | `workspace/tto/image_loading/colmap.json`, `results/gmr/roma_compute.md` |
 
 ## Open / don't repeat
 - Smoke test (job 5384, 2026-12-06; HiRoom `20241230/828738/cam_sampled_08`, DTU scan105): the GPU wheel runs on the 5090

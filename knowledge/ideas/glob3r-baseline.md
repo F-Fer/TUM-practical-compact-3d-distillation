@@ -3,9 +3,9 @@ Status: answered (its Pi3X on all 81 pose scenes + 4 recon sets, 2026-12-11; ope
 
 **Answer:** Glob3R registers every frame of all 81 pose scenes and reaches **69.2 AUC@3 / 92.3 AUC@30 at 18.0 s per
 scene** (HiRoom 70.6, 7-Scenes 31.0, ScanNet++ 77.3, DTU 96.7, ETH3D 70.6), recon **F1 71.8** (HiRoom 80.4, 7-Scenes
-53.7, ScanNet++ 73.0, ETH3D 80.0). That is level with RoMa v2 + BA from DéjàView (69.7 at 13.4 s, F1 69.5), below
-GLUEMAP with Pi3 (71.5 at 303 s) and clearly below GMR from DéjàView (fast: 81.2 at 2.3 s, F1 74.4; every version
-79.0-82.2) and DA3-SMALL GMR base (75.9 at 3.8 s). Per set, GMR fast is ahead on HiRoom (85.7), ScanNet++ (95.0), DTU
+53.7, ScanNet++ 73.0, ETH3D 80.0). That is level with RoMa v2 + BA from DéjàView (69.7 at 13.7 s, F1 69.5), below
+GLUEMAP with Pi3 (71.5 at 302 s) and clearly below GMR from DéjàView (fast: 81.2 at 2.6 s, F1 74.4; every version
+79.0-82.2) and DA3-SMALL GMR base (75.9 at 3.9 s). Per set, GMR fast is ahead on HiRoom (85.7), ScanNet++ (95.0), DTU
 (99.9) and ETH3D (98.2); Glob3R is ahead only on 7-Scenes (31.0 vs 27.1 pose, 53.7 vs 51.8 F1), whose pseudo ground
 truth doesn't measure precision (7-Scenes ground truth). Three scenes fail for Glob3R alone, with every frame
 registered: HiRoom `828774/cam_sampled_23` 0.0 (GMR fast 87.4, GLUEMAP 46.7), ScanNet++ `40aec5fffa` 0.1 and
@@ -42,8 +42,8 @@ pose, an outlier for the evaluator's RANSAC alignment). Table / figure: `plot_ro
 tracking_conf 0.3, loop_conf 0.2, min_overlap 0.2, window_size 10 = the paper's N = 20, `--running_keyframe`) on every
 set, since the benchmark gives image sets (as for COLMAP / GLUEMAP); HiRoom's 10-frame scenes get window_size 5 (its
 README: reduce it for short inputs). ETH3D: the benchmark's raw DSLR images (its own preset uses the undistorted ones);
-its simple radial k1 is refined. Time = wall time per scene without model and image loading (GLUEMAP's included image
-loading).
+its simple radial k1 is refined. Time = wall time per scene without model and image loading (since 2026-12-11 every method's time in
+`plot_roma.py` excludes image loading: COLMAP's and GLUEMAP's decoding is subtracted there).
 
 ## Evidence
 | date | setting (model, set, seeds, baseline) | change | result | source (report §, run names) |

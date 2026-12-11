@@ -100,7 +100,7 @@ def main():
         fig.canvas.draw()
         lx = t.get_window_extent().transformed(fig.transFigure.inverted()).x1 + 0.04
     fig.text(0.15, 0.035, f"Pose AUC@3 (%). Both start from {a.model}'s prediction and use the same GPU BA and camera model.\n"
-             "Time per scene = forward pass + refinement, RTX 5090.", color=MUTED, fontsize=11.5, ha="left",
+             "Time per scene = forward pass + refinement (mean over the 81 scenes, image loading excluded), RTX 5090.", color=MUTED, fontsize=11.5, ha="left",
              linespacing=1.4)
 
     os.makedirs(os.path.dirname(a.out), exist_ok=True)

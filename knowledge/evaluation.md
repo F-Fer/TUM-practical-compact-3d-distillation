@@ -82,6 +82,14 @@ scene lists `scripts/devset/scenes.py`; feed-forward predictions in `workspace/e
   the 5090: SMALL 0.40, BASE 0.85, LARGE-1.1 1.60, GIANT-1.1 3.10 s (dev means); full-benchmark medians 0.37 / 0.76 /
   1.54 / 2.85 s. (Checked 2026-11-10: the latest `runs.jsonl` entry of all four models is an RTX 5090 on tum2; plots
   before 11-06 used RTX 3080 forward times.)
+- **Baseline comparison** (`plot_roma.py`, `results/gmr/roma_compute.*` and the slide plots from it; since 2026-12-11):
+  total = the model's forward pass **of each scene** + TTO, **mean** over the 81 scenes (forward DéjàView 1.27 s,
+  SMALL 0.44 s). Before, the full-benchmark medians (0.96 / 0.37 s) were added to mean TTO times, which understated
+  every GMR / RoMa total by 0.31 s (DéjàView) / 0.07 s (SMALL): the 100-frame scenes take 2-3x the median. **Image
+  loading is excluded for every method:** GMR, RoMa, the forward passes and Glob3R are timed after loading; COLMAP's
+  and GLUEMAP's wall times include decoding, so the decoding time with their own readers
+  (`scripts/time_image_loading.py`, warm cache, one thread: COLMAP 1.33 s, PIL 0.97 s per scene; GMR's cv2 0.86 s,
+  ETH3D's 24 MP JPGs 3-6 s) is subtracted per scene ([colmap-baseline](ideas/colmap-baseline.md)).
 - The **first scene of each dataset** includes process warm-up (up to 16 s on the old LM path) and is replaced by the
   dataset's median (`plot_compute.py`, `index_runs.py`).
 - **GPU:** RTX 5090 on tum2 for sessions 1-4 and 7 and the compute plots; RTX 3070 for session 5 (2.5x slower on small
