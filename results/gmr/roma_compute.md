@@ -10,6 +10,8 @@ COLMAP 4.2 from scratch (no model): SIFT and exhaustive matching on the GPU, map
 
 GLUEMAP (CVPR 2026, global SfM on a feed-forward model; its defaults, SIMPLE_PINHOLE camera, except a RADIAL camera on ETH3D's raw fisheye DSLR images, as for COLMAP; SIMPLE_PINHOLE gave Pi3 15.0 AUC@3 there): with its own backbone Pi3 and with DéjàView / DA3-SMALL in its place (the same start as GMR); time = its whole pipeline per scene (retrieval, Doppelgangers++ pair check, the backbone on local stars + VGGSfM tracking, global SfM, BA).
 
+Glob3R (NeurIPS 2026; frozen Pi3X + its trained dense matching head, keyframe tracks, rotation averaging, global positioning, BA with one shared SIMPLE_RADIAL camera): its released unordered configuration on every set; time = its whole pipeline per scene without model and image loading; F1 from its per-frame depth (the Pi3X point map's z, rescaled per camera to the final BA, as its dense export).
+
 | model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | hiroom | 7scenes | scannetpp | dtu64 | eth3d |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | DA3-SMALL | feed-forward | alone | 0.37 | 0.00 | 14.4 | 75.0 | 32.3 | 9.4 | 14.6 | 8.9 | 30.6 | 8.6 |
@@ -58,6 +60,7 @@ GLUEMAP (CVPR 2026, global SfM on a feed-forward model; its defaults, SIMPLE_PIN
 | Pi3 | GLUEMAP |  | 303.12 | 303.12 | 71.5 | 94.7 | – | 70.4 | 25.8 | 75.0 | 99.9 | 86.4 |
 | DéjàView | GLUEMAP |  | 292.31 | 292.31 | 73.1 | 94.6 | – | 75.1 | 27.4 | 76.7 | 100.0 | 86.1 |
 | DA3-SMALL | GLUEMAP |  | 275.10 | 275.10 | 64.5 | 90.2 | – | 51.1 | 24.4 | 69.1 | 99.9 | 77.6 |
+| Pi3X | Glob3R |  | 17.99 | 17.99 | 69.2 | 92.3 | 71.8 | 70.6 | 31.0 | 77.3 | 96.7 | 70.6 |
 
 - DA3-SMALL RoMa + BA turbo: F1 of the `turbo_q8` run (one radial coefficient); the `_q8k` BA diverged on ETH3D office (depths up to 23 km) and its fusion was killed at 56 GB RAM.
 - COLMAP incremental: frames registered (%) hiroom 72.2, 7scenes 99.6, scannetpp 80.2, dtu64 100.0, eth3d 98.9; a pair with an unregistered frame counts as a failure.
@@ -67,3 +70,4 @@ GLUEMAP (CVPR 2026, global SfM on a feed-forward model; its defaults, SIMPLE_PIN
 - GLUEMAP with Pi3 (its default): frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.
 - GLUEMAP with DéjàView: frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.
 - GLUEMAP with DA3-SMALL: frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline with the backbone's forward passes.
+- Glob3R with Pi3X (its default): frames registered (%) hiroom 100.0, 7scenes 100.0, scannetpp 100.0, dtu64 100.0, eth3d 100.0; time = the whole pipeline without model and image loading.

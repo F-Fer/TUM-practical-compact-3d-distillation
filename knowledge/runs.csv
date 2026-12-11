@@ -2144,3 +2144,4 @@ gluemap,pi3_unfixed,other,full,71.6,94.7,,,304.14,70.4,25.8,75.7,99.9,86.4,,,,,,
 gluemap,pi3_eth3d_pinhole,other,0/0/0/0/11,15.0,78.7,,,179.48,,,,,15.0,,,,,,2026-12-08,results/pba/runs/gluemap/pi3_eth3d_pinhole
 gluemap,dvlt,other,full,73.1,94.6,,,291.39,75.1,27.4,76.7,100.0,86.1,,,,,,2026-12-08,results/pba/runs/gluemap/dvlt
 gluemap,da3-small,other,full,64.5,90.2,,,273.74,51.1,24.4,69.1,99.9,77.6,,,,,,2026-12-08,results/pba/runs/gluemap/da3-small
+glob3r,default,other,full,69.2,92.3,71.8,hiroom+7scenes+scannetpp+eth3d,17.83,70.6,31.0,77.3,96.7,70.6,80.4,53.7,73.0,80.0,,2026-12-11,results/pba/runs/glob3r/default

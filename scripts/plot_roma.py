@@ -14,7 +14,9 @@ its time = SIFT + matching + mapping): the default incremental and global mapper
 the principal point in the table. A run is drawn only when it covers every scene; the figure shows the camera-model RoMa
 runs when all four are there. Writes roma_compute.png and roma_compute.md (the numbers of the figure).
 GLUEMAP (scripts/gluemap_run.py, workspace/tto/gluemap/<pi3|dvlt|da3-small>): triangles once a run covers every scene.
-knowledge: fast-sparse-ba, guided-match-refinement, colmap-baseline, gluemap-baseline.
+Glob3R (scripts/glob3r_run.py, workspace/tto/glob3r/<run>): a plus once a run covers every scene, with its recon F1
+(slurm_glob3r_f1.sh) in the third panel when all four sets are scored.
+knowledge: fast-sparse-ba, guided-match-refinement, colmap-baseline, gluemap-baseline, glob3r-baseline.
 """
 
 import json
@@ -50,6 +52,10 @@ COLMAP_COL = "#52514e"  # neutral: a reference without a feed-forward model
 # neutral like COLMAP). Its time is the whole pipeline per scene (retrieval, pair check, backbone on the local stars,
 # tracking, global SfM and BA), the backbone's forward passes included.
 GLUEMAP = [("Pi3 (its default)", "pi3", None), ("DéjàView", "dvlt", "dvlt"), ("DA3-SMALL", "da3-small", "DA3-SMALL")]
+# Glob3R (scripts/glob3r_run.py, workspace/tto/glob3r/<run>): label, run, model key (None: its own Pi3X, neutral). Its time
+# is the whole pipeline per scene (Pi3X windows + matching head, retrieval, rotation averaging, global positioning, BA)
+# without model / image loading.
+GLOB3R = [("Pi3X (its default)", "default", None)]
 INK, MUTED, GRID, SURFACE, AXIS = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb", "#a8a7a1"
 
 
@@ -88,7 +94,7 @@ def colmap_run(run, need):
 
 
 def name(m):
-    return MODELS[m][0] if m in MODELS else "Pi3" if m == "gluemap_pi3" else "–"
+    return MODELS[m][0] if m in MODELS else "Pi3" if m == "gluemap_pi3" else "Pi3X" if m == "glob3r_pi3x" else "–"
 
 
 def f1_of(run, need):
@@ -163,6 +169,15 @@ def collect():
         rows.append((m or "gluemap_pi3", "GLUEMAP", "", c["tto_s"], c["tto_s"], c["auc03"], c["auc30"], None))
         NOTES.append(f"GLUEMAP with {lab}: frames registered (%) " + ", ".join(f"{k} {v:.1f}" for k, v in c["reg_rate"].items())
                      + "; time = the whole pipeline with the backbone's forward passes.")
+    for lab, d, m in GLOB3R:
+        run = f"{REPO}/workspace/tto/glob3r/{d}"
+        c = colmap_run(run, need)  # same scorer and format as COLMAP
+        if c is None:
+            continue
+        f1 = f1_of(run, need)  # None unless every scene of the four sets is scored (a failed scene has no depth)
+        rows.append((m or "glob3r_pi3x", "Glob3R", "", c["tto_s"], c["tto_s"], c["auc03"], c["auc30"], f1))
+        NOTES.append(f"Glob3R with {lab}: frames registered (%) " + ", ".join(f"{k} {v:.1f}" for k, v in c["reg_rate"].items())
+                     + "; time = the whole pipeline without model and image loading.")
     return rows
 
 
@@ -184,6 +199,10 @@ def table(rows, path):
              "own backbone Pi3 and with DéjàView / DA3-SMALL in its place (the same start as GMR); time = its whole "
              "pipeline per scene (retrieval, Doppelgangers++ pair check, the backbone on local stars + VGGSfM "
              "tracking, global SfM, BA).", "",
+             "Glob3R (NeurIPS 2026; frozen Pi3X + its trained dense matching head, keyframe tracks, rotation averaging, "
+             "global positioning, BA with one shared SIMPLE_RADIAL camera): its released unordered configuration on every "
+             "set; time = its whole pipeline per scene without model and image loading; F1 from its per-frame depth "
+             "(the Pi3X point map's z, rescaled per camera to the final BA, as its dense export).", "",
              "| model | method | setting | total s | TTO s | AUC@3 | AUC@30 | F1 | " + " | ".join(POSE) + " |",
              "|---|---|---|---|---|---|---|---|" + "---|" * len(POSE)]
     for m, meth, lab, tot, tto, a3, a30, f1 in rows:
@@ -279,6 +298,14 @@ def figure(rows, path):
             a = ax.annotate("GLUEMAP + " + name(r[0]), (r[3], mean(r[k])), textcoords="offset points", xytext=(8, -3),
                             ha="left", fontsize=8, color=INK)
             labels.append((ax, a, r[3], mean(r[k])))
+        for r in rows:  # Glob3R: a plus (its own Pi3X: neutral); F1 too when scored
+            if r[1] != "Glob3R" or (k == 7 and not r[7]):
+                continue
+            col = MODELS[r[0]][1] if r[0] in MODELS else COLMAP_COL
+            ax.plot(r[3], mean(r[k]), "P", color=col, ms=10, mec=SURFACE, mew=1.5, zorder=5)
+            left = k == 6  # at AUC@30 its point sits under the RoMa setting labels: label on its left
+            ax.annotate("Glob3R + " + name(r[0]), (r[3], mean(r[k])), textcoords="offset points",
+                        xytext=(-8, -3) if left else (8, 4), ha="right" if left else "left", fontsize=8, color=INK)
     handles = [plt.Line2D([], [], color=c, lw=2, marker="o", mec=SURFACE, label=n) for n, c, _ in MODELS.values()]
     handles += [plt.Line2D([], [], color=AXIS, lw=2, marker="o", mec=SURFACE, label="RoMa v2 + BA (setting)"),
                 plt.Line2D([], [], color=AXIS, lw=1.5, ls="--", marker="D", mec=SURFACE, label="GMR (version)"),
@@ -286,6 +313,8 @@ def figure(rows, path):
                 plt.Line2D([], [], color=COLMAP_COL, lw=0, marker="s", mec=SURFACE, ms=8, label="COLMAP (no model)")]
     if any(r[1] == "GLUEMAP" for r in rows):
         handles.append(plt.Line2D([], [], color=AXIS, lw=0, marker="^", mec=SURFACE, ms=9, label="GLUEMAP (backbone)"))
+    if any(r[1] == "Glob3R" for r in rows):
+        handles.append(plt.Line2D([], [], color=AXIS, lw=0, marker="P", mec=SURFACE, ms=10, label="Glob3R (backbone)"))
     fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=9, labelcolor=INK)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
     unstack(fig, labels)
