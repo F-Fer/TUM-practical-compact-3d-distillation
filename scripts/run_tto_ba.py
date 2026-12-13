@@ -63,6 +63,7 @@ DEFAULTS = {
     "camera": "pinhole",  # pinhole, or radial: one shared radial distortion parameter, estimated by BA (ETH3D's lenses are strongly distorted)
     "refine_focal": True,  # false = BA keeps DA3's focal length
     "pairs": 0,  # roma: match each query only to its k most covisible frames (by DA3's geometry), 0 = all
+    "frame_queries": 0,  # roma: match each frame only to its m most covisible query frames (every frame keeps tracks), 0 = off; extra queries use `pairs`
     "query_offset": 0,  # roma: shift the query frames by this many frames
     "depth_fit": "none",  # how the depth follows the refined cameras: none = ratio of the camera spreads, median = same, robust to stray cameras, scene / frame / grid = fitted to BA's triangulated points (one scale / one per frame / a smooth correction per frame)
     "fit_grid": 8,  # depth_fit=grid: nodes per side of the log-depth correction grid of each frame

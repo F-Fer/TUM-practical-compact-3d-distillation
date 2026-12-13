@@ -51,4 +51,9 @@ declare -A CONFIGS=(
     [fast-q2p10]="$Q4 query_frames=2 extra_queries=2 pairs=10"
     [fast-q2p5]="$Q4 query_frames=2 extra_queries=2 pairs=5"
     [fast-q4e0p10]="$Q4 extra_queries=0 pairs=10"
+    # every frame matched to its m best queries (all frames keep tracks, ~m N matches instead of ~(4..8) N)
+    [fast-f1]="$Q4 frame_queries=1"
+    [fast-f2]="$Q4 frame_queries=2"
+    [fast-f2e0]="$Q4 frame_queries=2 extra_queries=0"
+    [fast-q8f2]="$Q4 query_frames=8 frame_queries=2"
 )

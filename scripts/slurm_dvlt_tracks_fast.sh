@@ -18,7 +18,7 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")/..}"   # Slurm runs a copy of this scrip
 source scripts/tto_configs.sh
 k=$1
 shift
-NAMES=${*:-fast-p10 fast-p5 fast-q2p10 fast-q2p5 fast-q4e0p10}
+NAMES=${*:-fast-f1 fast-f2 fast-f2e0 fast-q8f2}
 PY=${PY:-.venv/bin/python}
 model=dvlt_K$k
 [ "$k" = 12 ] && model=dvlt

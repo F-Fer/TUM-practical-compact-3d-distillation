@@ -19,8 +19,8 @@ def _roma(setting):
     return _models[setting]
 
 
-def covisible(pts, ext, K, hw, q, k):
-    """The k frames (other than q) that see the most of the query's 3D points, by DA3's cameras: set of indices."""
+def covis_frac(pts, ext, K, hw, q):
+    """Per frame: the fraction of the query's 3D points it sees by DA3's cameras (-1 for the query itself)."""
     pts = pts[:: max(len(pts) // 1024, 1)]
     cam = np.einsum("nij,pj->npi", ext[:, :3, :3], pts) + ext[:, None, :3, 3]
     uv = np.einsum("nij,npj->npi", K, cam)
@@ -28,7 +28,12 @@ def covisible(pts, ext, K, hw, q, k):
     ok = (cam[..., 2] > 0) & (uv[..., 0] >= 0) & (uv[..., 0] < hw[1]) & (uv[..., 1] >= 0) & (uv[..., 1] < hw[0])
     frac = ok.mean(1)
     frac[q] = -1
-    return set(np.argsort(-frac)[:k].tolist())
+    return frac
+
+
+def covisible(pts, ext, K, hw, q, k):
+    """The k frames (other than q) that see the most of the query's 3D points, by DA3's cameras: set of indices."""
+    return set(np.argsort(-covis_frac(pts, ext, K, hw, q))[:k].tolist())
 
 
 def track_roma(image_files, pred, cfg, device):
@@ -43,6 +48,11 @@ def track_roma(image_files, pred, cfg, device):
 
     model = _roma(cfg["roma_setting"])
     queries = np.unique((np.linspace(0, N - 1, min(cfg["query_frames"], N)).round().astype(int) + cfg["query_offset"]) % N)
+    assigned = None
+    if cfg["frame_queries"]:  # every frame goes to its m best queries, so none is left without tracks
+        fr = np.stack([covis_frac(points[q][conf[q] > np.median(conf[q])], ext, K, (H, W), q) for q in queries])
+        best = np.argsort(-fr, 0)[: cfg["frame_queries"]]  # [m, N] indices into queries
+        assigned = {int(q): {j for j in range(N) if qi in best[:, j]} for qi, q in enumerate(queries)}
     all_tracks, all_vis, all_points, all_colors = [], [], [], []
     seen = np.zeros(N)  # visible tracks per frame
     todo, extra, used = list(queries), [], {int(q) for q in queries}
@@ -58,7 +68,10 @@ def track_roma(image_files, pred, cfg, device):
         # RoMa's warps are in [-1, 1] with pixel centres at +0.5, DA3's pixel indices have them at integers
         grid = torch.from_numpy(((xy + 0.5) / [W, H] * 2 - 1).astype(np.float32)).to(device)[None, None]
 
-        keep = covisible(points[q][ys[pick], xs[pick]], ext, K, (H, W), q, cfg["pairs"]) if cfg["pairs"] else None
+        if assigned is not None and q in assigned:
+            keep = assigned[q]
+        else:
+            keep = covisible(points[q][ys[pick], xs[pick]], ext, K, (H, W), q, cfg["pairs"]) if cfg["pairs"] else None
         tracks = np.zeros((N, len(pick), 2), np.float32)
         vis = np.zeros((N, len(pick)), np.float32)
         img_q = images[q : q + 1].to(device)
