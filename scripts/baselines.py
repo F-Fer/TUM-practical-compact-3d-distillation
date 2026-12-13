@@ -244,7 +244,8 @@ class Solv3RBaseline(Baseline):
         z = self.model.solve(ctx, calls=SOLV3R_CALLS)
         pred = self.model.decode(z, ctx)
         # cameras fitted to the rays with uniform weights, as the DéjàView adapter and Solv3R's benchmark protocol
-        c2w, intrinsics = cameras_from_rays(pred["rays"])
+        with torch.autocast("cuda", enabled=False):  # its QR decomposition has no bf16 kernel
+            c2w, intrinsics = cameras_from_rays(pred["rays"].float())
         return dict(
             depth=pred["depth"][..., 0],
             conf=pred["depth_conf"],
