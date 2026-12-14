@@ -36,8 +36,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = sf.DEV
 
 DEFAULTS = {
-    "version": "",  # the GMR versions of the compute plot (VERSIONS below): turbo | fast | base | turbo_wide |
-    # fast_wide | base_wide | precise; key=value options given with it still win
+    "version": "",  # the GMR versions (VERSIONS below): turbo | fast | base | precise | turbo_wide | fast_wide |
+    # base_wide | precise_wide | w2; key=value options given with it still win
     "preset": "",  # turbo | fast | base | precise (PRESETS below, the first operating points of 2026-12-05)
     "subset": "dev",  # dev | held-out | all (held-out = all but the first DEV[ds] scenes of <src>: for a source that
     # holds only the held-out scenes, e.g. sba_ho/*, use all)
@@ -113,27 +113,35 @@ PRESETS = {
                 "loss_rounds": "2,0.5,0.5", "img_res": 1280},
 }
 
-# The GMR versions of the time-vs-performance plot (2026-12-06, results/gmr/roma_compute.png, scripts/plot_roma.py),
-# chosen per model on the dev set (knowledge: guided-match-refinement, "Second version family"); all with the camera
-# model k r^2 + k2 r^4 and a shared principal point. The one-round family (refiners 4@2, 4, 2 at 288 x 384 / 384 x 512)
-# is for good starts (DéjàView's versions); the wide family starts with refiner 4 at 1/4 resolution, which larger start
-# errors need (DA3-SMALL's versions) and which costs good starts HiRoom / ScanNet++ precision; precise = W2 for both.
-# Each equals the options of its benchmark run (gmr_jobs/versions_k.sh, versions_v2.sh): turbo = k_e2s3_288,
-# fast = k_m288, base = k_m384, turbo_wide = v_wide288_e2, fast_wide = v_wide288, base_wide = v_lite384, precise = k_w2.
+# The GMR versions (2026-12-06, revised 2026-12-13; knowledge: guided-match-refinement, "one scaling recipe"). One
+# recipe for every version, with the camera model k r^2 + k2 r^4, a shared principal point and the depth fitted to the
+# BA points with a smooth 8-cell log-depth grid per frame (F1 +0.5 on DéjàView base, pose unchanged, no extra time):
+# - family by the start: the one-round family (refiners 4@2, 4, 2) for good starts (DéjàView); the wide family, whose
+#   base and precise first run a coarse 240x320 round with refiner 4 at 1/4 resolution and a wide Cauchy (2 px), for
+#   weak starts (DA3-SMALL; a coarse round costs good starts HiRoom precision, knowledge "precise vs base");
+# - budget: turbo (every 2nd frame a source) < fast (288x384) < base (384x512) < precise = base with 10 neighbours,
+#   1024 points and 25 LM iterations in its (last) round.
+# Benchmark runs (workspace/tto/<model>/gmrv_all): one-round family turbo = k_e2s3_288, fast = k_m288, base = k_m384,
+# precise = s_b1big (seeds _s1, _s2), all before the depth grid; wide family turbo_wide = v_wide288_e2, fast_wide =
+# v_wide288, base_wide = v_lite384 (before the grid). w2 = the precise of 2026-12-06 to 12 (k_w2), kept to reproduce it.
 _CAM = {"radial": 2, "refine_pp": 1}
-_ONE = {**PRESETS["turbo"], **_CAM, "res": "288x384", "stages": "4@2,4,2", "pts": 512}
+_ONE = {**PRESETS["turbo"], **_CAM, "res": "288x384", "stages": "4@2,4,2", "pts": 512, "depth_fit": "grid:8"}
 _WIDE = {**_ONE, "stages": "4@4,4@2,4,2"}
+_BIG = {"nbr": 10, "pts": 1024, "iters": 25}  # precise: the budget of the (last) round
+_BASE_WIDE = {**_ONE, "rounds": 2, "stages": "4@4,4@2,4,2;4@2,4,2", "round_res": "240x320,384x512", "round_nbr": "6,6",
+              "round_pts": "512,512", "round_iters": "15,15", "loss_rounds": "2,0.5"}
 VERSIONS = {
     "turbo": {**_ONE, "src_every": 2},
     "fast": _ONE,
     "base": {**_ONE, "res": "384x512"},
+    "precise": {**_ONE, "res": "384x512", **_BIG},
     "turbo_wide": {**_WIDE, "src_every": 2},
     "fast_wide": _WIDE,
-    "base_wide": {**PRESETS["turbo"], **_CAM, "rounds": 2, "stages": "4@4,4@2,4,2;4@2,4,2", "round_res": "240x320,384x512",
-                  "round_nbr": "6,6", "round_pts": "512,512", "round_iters": "15,15", "loss_rounds": "2,0.5"},
-    "precise": {**_CAM, "pts": 1024, "rounds": 2, "refiner_ckpt": D3, "stages": "4@4,4@2,4,4,2;4@2,4,4,2,1",
-                "round_res": "240x320,384x512", "round_nbr": "6,10", "round_pts": "512,1024", "round_iters": "15,25",
-                "loss_rounds": "2,0.5"},
+    "base_wide": _BASE_WIDE,
+    "precise_wide": {**_BASE_WIDE, "round_nbr": "6,10", "round_pts": "512,1024", "round_iters": "15,25"},
+    "w2": {**_CAM, "pts": 1024, "rounds": 2, "refiner_ckpt": D3, "stages": "4@4,4@2,4,4,2;4@2,4,4,2,1",
+           "round_res": "240x320,384x512", "round_nbr": "6,10", "round_pts": "512,1024", "round_iters": "15,25",
+           "loss_rounds": "2,0.5"},
 }
 
 _MODEL = {}

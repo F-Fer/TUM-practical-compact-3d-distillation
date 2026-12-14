@@ -118,6 +118,23 @@ scene lists `scripts/devset/scenes.py`; feed-forward predictions in `workspace/e
   camera's intrinsics (fx 585 vs ~525 RGB; DA3 predicts ~530) (Brachmann et al., ICCV 2021). No TTO method moves
   7-Scenes AUC@3 off ~26-28 (full) / ~35 (dev), and its "focal error" of 8-10 % never decreases. Treat 7-Scenes changes
   as noise unless large.
+- **The official 7-Scenes AUC@3 is ~4 points too high** (2026-12-11, `scripts/gmr_analysis.py`): the GT rotations have
+  det ≈ 1.0007, and the evaluator's float32 quaternions round small rotation errors to 0. Recomputed on the SO(3)
+  projection: DéjàView 29.7 → 25.7, GMR base 26.7 → 22.9; the other four sets match the evaluator to < 0.004. GMR moves
+  7-Scenes cameras by 1.7° (median pair) while the error to the GT stays 3.1 → 3.3° (elsewhere it drops 2.8-17x);
+  the translation direction of short-baseline pairs (~9° at 0.1x the median baseline) dominates.
+- **7-Scenes against the SfM pseudo GT** (2026-12-12, `scripts/score_7scenes_pgt.py`, Brachmann et al. ICCV 2021,
+  github.com/tsattler/visloc_pseudo_gt_limitations, cloned to `/scratch/vc17/pr26rb00/pgt_dl`; covers all 100 benchmark
+  frames of every scene; out `results/gmr/analysis/7scenes_pgt.json`). The release's D-SLAM poses reproduce the benchmark
+  GT (DéjàView 25.4 vs 25.7 orthonormalised). The two references differ by a median 1.9-5.1° per pair (AUC@3 of one
+  against the other 10-50), more than any method's error. AUC@3 D-SLAM → SfM pGT: DéjàView 25.4 → 54.9, GMR
+  turbo / fast / base / precise 21.7 / 22.2 / 21.9 / 21.3 → 72.5 / 77.3 / 77.7 / 76.9, DA3-SMALL + GMR 75.4, RoMa v2 +
+  BA 71.6-72.6, Glob3R 74.6, GLUEMAP 62.5 (Pi3) / 67.2 (DéjàView), COLMAP incremental 82.0 / global 87.4, DA3 alone
+  SMALL 21.6 ... GIANT 72.8. The SfM pGT is COLMAP (SIFT) on all frames, so it favours SIFT-SfM (the paper's point):
+  report both references; GMR is best of all non-COLMAP methods under the SfM pGT and the ranking under D-SLAM is noise.
+  7-Scenes F1 still uses the KinectFusion mesh.
+- **GMR base vs precise over seeds 0-2 (all 81 scenes):** mean AUC@3 ±0.1-0.2, HiRoom ±0.5-1.1, the other sets ±0.1;
+  single HiRoom scenes swing up to ~40 points with the seed (828744 base 50.5 / 85.4 / 92.4) (`knowledge/ideas/guided-match-refinement.md`).
 - **BA leaves the scale free.** Refined cameras can be 0.2x to 125000x DA3's size while the saved depth is DA3's; the
   evaluator takes the scale from the poses, so fusion blew up (RAM). `run_tto_ba.py` rescales the depth; `init_from`
   in `run_tto_pba.py` rescales translations to DA3's scale (without it: a degenerate solution with AUC@30 = 10).

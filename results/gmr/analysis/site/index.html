@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where GMR works and fails</title>
+<meta name="claude:search" content="Research report on geometry-guided match refinement (GMR), a test-time pose refinement on top of a feed-forward 3D reconstruction model, broken down by benchmark (HiRoom, 7-Scenes, ScanNet++, DTU, ETH3D) with AUC@30, AUC@3, AUC@1 and F1 tables, scatter plots, error histograms and 3D point-cloud renderings. It reads like a newspaper graphics desk write-up with a deep green header, white pages and a coral accent for failures. Also covers why the two-round precise version loses to the one-round base version.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1513);--ink:light-dark(#101816,#e8efec);--mut:light-dark(#4f5c58,#a2b0ab);--line:light-dark(#dfe6e3,#25302d);--green:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--soft:light-dark(#f2f8ea,#16231f);--warn:light-dark(#fff0ed,#2a1714)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.6vw,50px);max-width:20em}
+h2{font-size:clamp(26px,3vw,36px);margin:0 0 14px}
+h3{font-size:21px;margin:30px 0 8px}
+p{margin:0 0 14px;max-width:70ch}
+a{color:inherit}
+.w{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+header{background:var(--green);color:#fff;padding:40px 0 34px}
+header .kick{color:var(--lime);font-weight:600;margin-bottom:12px}
+header .lede{font-size:18px;color:#dcebe5;margin:16px 0 26px;max-width:62ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:0 0 26px}
+.kpi{border-top:2px solid var(--lime);padding-top:8px}
+.kpi b{display:block;font:700 clamp(28px,3.4vw,38px)/1.1 "Inter Tight",sans-serif}
+.kpi span{color:#cfe2da;font-size:14.5px}
+.kpi s{text-decoration:none;color:#9fc1b5;font-weight:600;font-size:.62em;margin-right:6px}
+.plate{background:#fff;border-radius:6px;padding:10px;margin:0}
+.plate img{display:block;width:100%;height:auto}
+figure{margin:18px 0 26px}
+figcaption{font-size:14.5px;color:var(--mut);margin-top:8px;max-width:90ch}
+header figcaption{color:#cfe2da}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .w{display:flex;gap:22px;overflow-x:auto;padding-block:12px;white-space:nowrap}
+nav a{text-decoration:none;font-weight:600;font-size:15px;color:var(--mut)}
+nav a:hover,nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){nav{position:static}}
+section{padding:46px 0 10px;border-bottom:1px solid var(--line)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px 34px}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:8px 0 10px}
+.verdict div{background:var(--soft);padding:16px 18px;border-radius:6px}
+.verdict div.bad{background:var(--warn)}
+.verdict h3{margin:0 0 6px;font-size:19px}
+.verdict p{margin:0;font-size:15.5px}
+ul{padding-left:1.2em;max-width:72ch}li{margin:0 0 8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14.5px;width:100%;font-variant-numeric:tabular-nums}
+caption{text-align:left;font:700 17px "Inter Tight",sans-serif;padding:0 0 6px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child{text-align:left;font-weight:500}
+thead th{font-weight:600;color:var(--mut)}
+tr.g{background:var(--soft)}tr.g th{font-weight:600}
+tr.ff th,tr.ff td{color:var(--mut)}
+td.b{font-weight:700;box-shadow:inset 0 -3px 0 #8cc63f}
+.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:26px 34px;margin:10px 0 8px}
+.fig-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:18px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--soft);margin-right:6px}
+.tag.bad{background:var(--warn);color:light-dark(#a3301f,#ff9c8c)}
+.num{font-weight:700;color:light-dark(#00463c,#bfe39a)}
+.bad-t{color:light-dark(#b8341f,#ff8f7c);font-weight:600}
+.note{font-size:14.5px;color:var(--mut)}
+.bars{display:grid;gap:7px;margin:10px 0 18px;max-width:760px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3.6em;gap:10px;align-items:center;font-size:14.5px}
+.bar i{display:block;height:14px;border-radius:2px;background:#7a9e93}
+.bar i.c{background:var(--coral)}.bar i.gr{background:#00463c}
+:root[data-theme=dark] .bar i.gr{background:#8cc63f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bar i.gr{background:#8cc63f}}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+footer{padding:34px 0 50px;color:var(--mut);font-size:14.5px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:4px 5px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="w">
+  <div class="kick">GMR analysis · DéjàView start · 81 pose scenes · 11 December 2026</div>
+  <h1>GMR fixes nearly every pose it can measure. It fails where the ground truth is approximate or the room is small and blank.</h1>
+  <p class="lede">On DTU, ETH3D and ScanNet++, GMR base pulls almost every camera pair under 3°. On HiRoom it fixes most scenes but breaks a few small, white-walled rooms. On 7-Scenes it lowers the score, as every other method does, because the reference poses there come from a depth-SLAM system and not from the colour cameras.</p>
+  <div class="kpis">
+   <div class="kpi"><b><s>94.0 →</s>96.8</b><span>AUC@30, DéjàView alone → GMR base</span></div>
+   <div class="kpi"><b><s>58.7 →</s>82.2</b><span>AUC@3</span></div>
+   <div class="kpi"><b><s>13.2 →</s>58.3</b><span>AUC@1</span></div>
+   <div class="kpi"><b><s>67.7 →</s>74.2</b><span>F1, recon without GT poses (4 sets)</span></div>
+  </div>
+  <figure class="plate"><img src="img/basin.png" alt="Five 2D histograms, one per benchmark, of the pair rotation and translation error before GMR (x) against after GMR base (y), log scales. On DTU, ETH3D and ScanNet++ the mass drops well below the diagonal and the 1° line; on 7-Scenes it stays on the diagonal around 1-10°."></figure>
+  <figcaption>Every camera pair of every scene: its error with DéjàView alone (x) and after GMR base (y). Error = max of rotation error and translation-direction error, as the benchmark scores it; the red line is 3°, the pink line 1°. Mass below the diagonal is improvement.</figcaption>
+ </div>
+</header>
+<nav><div class="w">
+ <a href="#short">In short</a><a href="#tables">By benchmark</a><a href="#dtu">DTU</a><a href="#eth3d">ETH3D</a><a href="#scannetpp">ScanNet++</a><a href="#hiroom">HiRoom</a><a href="#sevenscenes">7-Scenes</a><a href="#precise">Precise vs base</a><a href="#method">Setup</a>
+</div></nav>
+
+<section id="short"><div class="w">
+ <h2>In short</h2>
+ <div class="verdict">
+  <div><h3>Works: the start is close and the target is exact</h3><p>DTU, ETH3D and ScanNet++: 99–100 % of camera pairs end below 3°, and no pair that started below 3° is pushed out (0–0.4 %). AUC@1 goes from 3–19 to 62–84. The gain is largest where DéjàView's poses are off by 2–3° (ETH3D: 35.9 → 99.0 AUC@3).</p></div>
+  <div><h3>Lens model: half of ETH3D's precision</h3><p>Without the lens model (k₁, k₂ and a shared principal point), ETH3D reaches 89 AUC@3 and 47 AUC@1. With it, 99 and 82. On DTU the principal point alone lifts AUC@1 from 54 to 84.</p></div>
+  <div class="bad"><h3>Fails: 7-Scenes measures its reference poses</h3><p>GMR moves the cameras by 1.7° (median), but the error against the reference stays at 3.1–3.3°. Every method tested scores between 24 and 31 AUC@3, from DéjàView alone to COLMAP. The reference comes from KinectFusion and gives the depth sensor's pose, not the colour camera's.</p></div>
+  <div class="bad"><h3>Fails: small, blank HiRoom rooms</h3><p>The weak scenes have 10–18 frames of white walls. One of 30 ends below DéjàView alone (57.5 vs 63.8). On another, no method gets anything right: COLMAP 0, GLUEMAP 0.7, GMR base 27.4.</p></div>
+  <div class="bad"><h3>Precise loses to base because of its low-resolution first round</h3><p>Over three seeds, precise is 4.3 points of AUC@3 below base on HiRoom, at ±1 seed noise. Its first round at 240×320 makes the poses worse than the feed-forward start on 19 of 30 rooms. On the 7 rooms it loses, every version whose first round runs below 384×512 ends at 55–58, and no second round brings it back. Base, one round at 384×512, reaches 72.6.</p></div>
+  <div><h3>F1 follows pose, except on 7-Scenes</h3><p>F1 rises on HiRoom (+7.9), ScanNet++ (+6.6) and ETH3D (+13.6), and falls on 7-Scenes (−1.8), where the fused depth is scored against the same reference poses.</p></div>
+ </div>
+</div></section>
+
+<section id="tables"><div class="w">
+ <h2>By benchmark and metric</h2>
+ <p>Means over the scenes of each set; the bold, underlined cell is the best in its column. GMR rows are shaded. DTU has no F1 here: its reconstruction is scored by Chamfer distance on DTU-49, which we didn't run. COLMAP and GLUEMAP were not scored for F1.</p>
+ <div class="tables"><div class="scroll"><table class="t" data-metric="auc30"><caption>AUC@30</caption><thead><tr><th>Method</th><th>HiRoom</th><th>7-Scenes</th><th>ScanNet++</th><th>DTU-64</th><th>ETH3D</th><th>Mean</th></tr></thead><tbody>
+<tr class="ff"><th>DéjàView alone</th><td>97.0</td><td class=b>88.1</td><td>96.8</td><td>97.9</td><td>90.1</td><td>94.0</td></tr>
+<tr class="g"><th>GMR turbo</th><td>97.1</td><td>86.2</td><td>98.8</td><td>99.9</td><td>99.6</td><td>96.3</td></tr>
+<tr class="g"><th>GMR fast</th><td>97.3</td><td>86.5</td><td class=b>99.4</td><td class=b>100.0</td><td>99.8</td><td>96.6</td></tr>
+<tr class="g"><th>GMR base</th><td class=b>98.3</td><td>86.4</td><td class=b>99.5</td><td class=b>100.0</td><td class=b>99.9</td><td class=b>96.8</td></tr>
+<tr class="g"><th>GMR precise</th><td>97.1</td><td>86.3</td><td>99.4</td><td class=b>100.0</td><td class=b>99.9</td><td>96.5</td></tr>
+<tr class="ff"><th>DA3-SMALL alone</th><td>75.2</td><td>78.2</td><td>68.3</td><td>91.2</td><td>62.2</td><td>75.0</td></tr>
+<tr class="g"><th>DA3-SMALL GMR base</th><td>94.7</td><td>86.2</td><td>93.3</td><td class=b>100.0</td><td>96.0</td><td>94.0</td></tr>
+<tr><th>RoMa v2 + BA</th><td>94.4</td><td>86.0</td><td>97.0</td><td>99.9</td><td>95.5</td><td>94.6</td></tr>
+<tr><th>COLMAP</th><td>51.0</td><td>85.6</td><td>63.5</td><td class=b>100.0</td><td>97.3</td><td>79.5</td></tr>
+<tr><th>GLUEMAP (Pi3)</th><td>95.0</td><td>85.5</td><td>97.2</td><td class=b>100.0</td><td>95.9</td><td>94.7</td></tr>
+<tr><th>GLUEMAP (DéjàView)</th><td>92.7</td><td>86.3</td><td>97.3</td><td class=b>100.0</td><td>96.7</td><td>94.6</td></tr>
+<tr><th>Glob3R</th><td>92.0</td><td>87.3</td><td>88.8</td><td>99.7</td><td>93.7</td><td>92.3</td></tr>
+</tbody></table></div>
+<div class="scroll"><table class="t" data-metric="auc03"><caption>AUC@3</caption><thead><tr><th>Method</th><th>HiRoom</th><th>7-Scenes</th><th>ScanNet++</th><th>DTU-64</th><th>ETH3D</th><th>Mean</th></tr></thead><tbody>
+<tr class="ff"><th>DéjàView alone</th><td>76.6</td><td>29.7</td><td>72.0</td><td>79.5</td><td>35.9</td><td>58.7</td></tr>
+<tr class="g"><th>GMR turbo</th><td>82.8</td><td>26.9</td><td>89.9</td><td>98.8</td><td>96.5</td><td>79.0</td></tr>
+<tr class="g"><th>GMR fast</th><td>85.7</td><td>27.1</td><td>95.0</td><td>99.9</td><td>98.2</td><td>81.2</td></tr>
+<tr class="g"><th>GMR base</th><td class=b>89.8</td><td>26.7</td><td>95.4</td><td class=b>99.9</td><td>99.0</td><td class=b>82.2</td></tr>
+<tr class="g"><th>GMR precise</th><td>87.3</td><td>26.2</td><td class=b>95.5</td><td class=b>100.0</td><td class=b>99.3</td><td>81.6</td></tr>
+<tr class="ff"><th>DA3-SMALL alone</th><td>9.4</td><td>14.6</td><td>8.9</td><td>30.6</td><td>8.6</td><td>14.4</td></tr>
+<tr class="g"><th>DA3-SMALL GMR base</th><td>76.2</td><td>26.6</td><td>84.4</td><td class=b>100.0</td><td>92.4</td><td>75.9</td></tr>
+<tr><th>RoMa v2 + BA</th><td>68.6</td><td>26.5</td><td>82.2</td><td>99.5</td><td>71.9</td><td>69.7</td></tr>
+<tr><th>COLMAP</th><td>40.7</td><td>24.0</td><td>60.6</td><td class=b>99.9</td><td>94.0</td><td>63.8</td></tr>
+<tr><th>GLUEMAP (Pi3)</th><td>70.4</td><td>25.8</td><td>75.0</td><td class=b>99.9</td><td>86.4</td><td>71.5</td></tr>
+<tr><th>GLUEMAP (DéjàView)</th><td>75.1</td><td>27.4</td><td>76.7</td><td class=b>100.0</td><td>86.1</td><td>73.1</td></tr>
+<tr><th>Glob3R</th><td>70.6</td><td class=b>31.0</td><td>77.3</td><td>96.7</td><td>70.6</td><td>69.2</td></tr>
+</tbody></table></div>
+<div class="scroll"><table class="t" data-metric="auc01"><caption>AUC@1</caption><thead><tr><th>Method</th><th>HiRoom</th><th>7-Scenes</th><th>ScanNet++</th><th>DTU-64</th><th>ETH3D</th><th>Mean</th></tr></thead><tbody>
+<tr class="ff"><th>DéjàView alone</th><td>27.2</td><td>3.7</td><td>13.3</td><td>18.7</td><td>3.2</td><td>13.2</td></tr>
+<tr class="g"><th>GMR turbo</th><td>41.8</td><td>2.8</td><td>48.9</td><td>74.4</td><td>71.4</td><td>47.9</td></tr>
+<tr class="g"><th>GMR fast</th><td>49.4</td><td>2.7</td><td>59.6</td><td>79.9</td><td>76.9</td><td>53.7</td></tr>
+<tr class="g"><th>GMR base</th><td class=b>60.4</td><td>2.5</td><td>62.2</td><td class=b>84.2</td><td>82.4</td><td>58.3</td></tr>
+<tr class="g"><th>GMR precise</th><td>58.0</td><td>2.2</td><td class=b>64.9</td><td>83.6</td><td class=b>85.1</td><td class=b>58.8</td></tr>
+<tr class="ff"><th>DA3-SMALL alone</th><td>0.2</td><td>1.2</td><td>0.2</td><td>0.9</td><td>0.4</td><td>0.6</td></tr>
+<tr class="g"><th>DA3-SMALL GMR base</th><td>43.0</td><td>2.4</td><td>52.2</td><td>82.2</td><td>77.3</td><td>51.4</td></tr>
+<tr><th>RoMa v2 + BA</th><td>36.1</td><td>2.6</td><td>35.2</td><td>80.1</td><td>34.3</td><td>37.7</td></tr>
+<tr><th>COLMAP</th><td>26.7</td><td>2.0</td><td>40.6</td><td>50.7</td><td>63.8</td><td>36.7</td></tr>
+<tr><th>GLUEMAP (Pi3)</th><td>26.8</td><td>3.4</td><td>17.1</td><td>50.4</td><td>58.3</td><td>31.2</td></tr>
+<tr><th>GLUEMAP (DéjàView)</th><td>36.6</td><td>3.2</td><td>20.8</td><td>52.2</td><td>50.0</td><td>32.6</td></tr>
+<tr><th>Glob3R</th><td>26.4</td><td class=b>4.1</td><td>33.8</td><td>40.8</td><td>23.0</td><td>25.6</td></tr>
+</tbody></table></div>
+<div class="scroll"><table class="t" data-metric="f1"><caption>F1 (recon, unposed)</caption><thead><tr><th>Method</th><th>HiRoom</th><th>7-Scenes</th><th>ScanNet++</th><th>ETH3D</th><th>Mean</th></tr></thead><tbody>
+<tr class="ff"><th>DéjàView alone</th><td>76.8</td><td>53.3</td><td>70.6</td><td>69.9</td><td>67.7</td></tr>
+<tr class="g"><th>GMR turbo</th><td>81.9</td><td>50.1</td><td>76.2</td><td class=b>83.8</td><td>73.0</td></tr>
+<tr class="g"><th>GMR fast</th><td class=b>85.0</td><td>51.8</td><td>76.9</td><td class=b>83.8</td><td class=b>74.4</td></tr>
+<tr class="g"><th>GMR base</th><td>84.7</td><td>51.5</td><td class=b>77.2</td><td>83.5</td><td>74.2</td></tr>
+<tr class="g"><th>GMR precise</th><td>84.2</td><td>47.7</td><td>76.9</td><td>83.7</td><td>73.1</td></tr>
+<tr class="g"><th>DA3-SMALL GMR base</th><td>60.9</td><td>43.8</td><td>56.8</td><td>69.4</td><td>57.7</td></tr>
+<tr><th>RoMa v2 + BA</th><td>76.4</td><td>51.0</td><td>72.4</td><td>78.2</td><td>69.5</td></tr>
+<tr><th>Glob3R</th><td>80.4</td><td class=b>53.7</td><td>73.0</td><td>80.0</td><td>71.8</td></tr>
+</tbody></table></div>
+</div>
+ <p class="note">Refinement time per scene in seconds (forward pass excluded for GMR; the whole pipeline for the SfM baselines), HiRoom / 7-Scenes / ScanNet++ / DTU / ETH3D: GMR base 0.6 / 4.6 / 4.6 / 2.5 / 1.5; precise 2.0 / 17.2 / 17.2 / 9.0 / 5.4; RoMa v2 + BA 3.0 / 21 / 26 / 13 / 7.6; COLMAP 1.1 / 16 / 71 / 25 / 24; Glob3R 3.6 / 35 / 38 / 16 / 12; GLUEMAP 26–27 / 600 / 600–690 / 290–310 / 200–220.</p>
+ <figure class="plate"><img src="img/scene_scatter.png" alt="Five scatter plots of AUC@3 per scene, DéjàView alone on x and GMR on y. Points sit at the top for DTU, ETH3D and ScanNet++, on the diagonal for 7-Scenes, and are spread out for HiRoom, with precise below base on a handful of scenes."></figure>
+ <figcaption>One dot per scene: AUC@3 of DéjàView alone (x) against GMR base (filled) and precise (ring) on the same scene, with a line joining the two. On DTU and ETH3D every scene ends at the top whatever the start. On 7-Scenes the scenes stay on the diagonal. On HiRoom the outcome depends on the scene, and the long lines are where base and precise disagree.</figcaption>
+ <figure class="plate"><img src="img/f1_scatter.png" alt="Four scatter plots of F1 per scene, DéjàView alone against GMR base."></figure>
+ <figcaption>Reconstruction F1 per scene (TSDF fusion of the predicted depth with the refined poses; GT poses not used). The large HiRoom drop (79 → 35) is the room shown in the HiRoom section, where one wall comes out doubled.</figcaption>
+</div></section>
+
+<section id="dtu"><div class="w">
+ <h2>DTU: solved, down to the principal point</h2>
+ <p><span class="tag">13 scenes</span><span class="tag">49–64 frames</span><span class="tag">object turntable, textured</span></p>
+ <p>DTU is the easy case: well-textured objects, a dense ring of cameras and accurate calibrated ground truth. DéjàView alone already reaches 97.9 AUC@30 but only 18.7 AUC@1. GMR base lifts every scene to 99.4–100 AUC@3 and the set to <span class="num">84.2 AUC@1</span>. Every pair that started above 3° ends below it. At this precision the camera model decides: the shared principal point alone lifts AUC@1 from 54 to 84 (lens figure in the ETH3D section). COLMAP and GLUEMAP also saturate AUC@3 here (99.9 / 100), but reach only 51–52 AUC@1.</p>
+ <figure class="plate"><img src="img/r_dtu64_scan97.jpg" alt="Render of DTU scan97: ground-truth cameras and the cameras of DéjàView alone and GMR base around the object."></figure>
+ <figcaption>scan97, the weakest DTU scene for GMR (99.4 AUC@3, 46.1 AUC@1). Elsewhere the renders show, on top, the fused cloud with ground-truth cameras (black) and the method's cameras (colour) after a Sim(3) alignment of the camera centres, and below, each point coloured by its distance to the ground-truth surface (light = close, dark = 5 % of the scene radius or more). DTU has no GT depth in our export, so this render shows only the two fused clouds, without cameras or error colouring.</figcaption>
+</div></section>
+
+<section id="eth3d"><div class="w">
+ <h2>ETH3D: the largest gain, and the lens model is half of it</h2>
+ <p><span class="tag">11 scenes</span><span class="tag">14–76 frames</span><span class="tag">wide-angle DSLR, wide baselines</span></p>
+ <p>DéjàView alone is weakest here (35.9 AUC@3, 3.2 AUC@1), with a median pair error of 2.6°. That is still close enough for GMR's warp to land near the right pixel, and GMR base moves the cameras by 2.5° (median) to an error of <span class="num">0.15°</span>. Every pair ends below 3°, and AUC@3 is 92–100 on every scene (set mean <span class="num">99.0</span>). F1 rises from 69.9 to 83.5.</p>
+ <p>The images come from a wide-angle DSLR with visible distortion and vignetting, and the benchmark uses the raw frames. A pinhole camera can't model them, so most of the AUC@1 gain comes from the lens model: radial k₁ r² + k₂ r⁴ and a shared principal point.</p>
+ <figure class="plate"><img src="img/camera_model.png" alt="Bar charts of AUC@3 and AUC@1 per benchmark for three camera models. ETH3D AUC@1 rises from 47 to 63 to 82, DTU AUC@1 from 55 to 54 to 84; the others barely change."></figure>
+ <figcaption>GMR base with three camera models: none (focal only), radial k₁, k₂, and radial plus a shared principal point (= base). The lens model matters on ETH3D (radial) and DTU (principal point); on the other sets it changes nothing.</figcaption>
+ <div class="fig-row">
+  <figure class="plate"><img src="img/r_eth3d_relief_2.jpg" alt="Render of ETH3D relief_2: DéjàView alone shows displaced walls, GMR base aligns them."></figure>
+  <figure class="plate"><img src="img/r_eth3d_office.jpg" alt="Render of ETH3D office, the weakest ETH3D scene for GMR."></figure>
+ </div>
+ <figcaption>Left: relief_2, 26.7 → 99.1 AUC@3, F1 58.1 → 82.1; in DéjàView's cloud the columns appear twice, and GMR merges them. Right: office, the weakest ETH3D scene (92.4 AUC@3, 54.5 AUC@1): a room with white walls and a strong lens.</figcaption>
+</div></section>
+
+<section id="scannetpp"><div class="w">
+ <h2>ScanNet++: 87 % of the bad pairs fixed, one hard office</h2>
+ <p><span class="tag">20 scenes</span><span class="tag">100 frames</span><span class="tag">real indoor, laser-scan GT</span></p>
+ <p>Unlike 7-Scenes, the reference here is precise enough to reward precision. AUC@3 goes from 72.0 to <span class="num">95.4</span> and AUC@1 from 13.3 to <span class="num">62.2</span>. Precise adds +3 AUC@1 here (65.4 over three seeds), its clearest gain. Of the pairs above 3°, 87 % end below it, and 0.4 % of the pairs that started below 3° are pushed out. F1 rises from 70.6 to 77.2. Every ScanNet++ scene improves; 18 of 20 end above 90 AUC@3.</p>
+ <p>The weak scene, 1ada7a0617 (48.6 → 61.8), is an office whose frames are mostly white walls, desks and a blue door. The second weakest, 7bc286c1b6, ends at 83.8; COLMAP reaches 85.2 there. On ScanNet++ as a whole COLMAP averages 60.6, with failures down to 33.</p>
+ <div class="fig-row">
+  <figure class="plate"><img src="img/r_scannetpp_1ada7a0617.jpg" alt="Render of ScanNet++ 1ada7a0617, an office with white walls."></figure>
+  <figure class="plate"><img src="img/r_scannetpp_9071e139d9.jpg" alt="Render of ScanNet++ 9071e139d9, where GMR ends near 100 AUC@3."></figure>
+ </div>
+ <figcaption>Left: 1ada7a0617, the hardest ScanNet++ scene (AUC@3 48.6 → 61.8, F1 54.1 → 70.2). The wall on the right is no longer doubled, but the pose stays rough. Right: 9071e139d9, 81.5 → 99.9 AUC@3 and 91.2 AUC@1, F1 +21.4.</figcaption>
+</div></section>
+
+<section id="hiroom"><div class="w">
+ <h2>HiRoom: exact ground truth, but few frames of white walls</h2>
+ <p><span class="tag">30 scenes</span><span class="tag">10–23 frames</span><span class="tag">synthetic rooms, exact GT</span><span class="tag bad">most variable set</span></p>
+ <p>HiRoom's ground truth is exact (rendered), so it should reward precision. On average it does: 76.6 → 89.8 AUC@3 (91.1 over three seeds), 27.2 → 60.4 AUC@1, and 92 → 97 % of pairs below 3°. But each scene has only 10–23 frames with wide angles between them (61.6° median), and many rooms are white walls, white wardrobes and bright windows. With so few frames, a single bad frame drags many pairs, so outcomes are lumpy: 3 scenes end below 60 AUC@3, and one ends below DéjàView alone.</p>
+ <ul>
+  <li><b>828760/cam_sampled_04</b> (10 frames, start 20.0 AUC@3): every method fails. GMR base 27.4, precise 0, COLMAP 0, GLUEMAP 0.7. F1 still rises from 45.6 to 74.5.</li>
+  <li><b>828766/cam_sampled_10</b> (18 frames): the only HiRoom scene that GMR makes worse (63.8 → 57.5 AUC@3, F1 79.1 → 35.0). One wall comes out doubled.</li>
+  <li><b>828790/cam_sampled_04</b>: base 95.6, precise 72.6. Here precise's coarse round leaves cameras behind (see "Precise vs base").</li>
+ </ul>
+ <figure class="plate"><img src="img/r_hiroom_20241230_828790_cam_sampled_04.jpg" alt="Render of HiRoom 828790: DéjàView alone, GMR base and GMR precise, with precise's cameras visibly off."></figure>
+ <figcaption>828790/cam_sampled_04: DéjàView alone 65.2 AUC@3, base 95.6, precise 72.6. The same room, refined from the same start, ends in two different places.</figcaption>
+ <div class="fig-row">
+  <figure class="plate"><img src="img/r_hiroom_20241230_828766_cam_sampled_10.jpg" alt="Render of HiRoom 828766: GMR base reconstructs a doubled wall, coloured dark in the error view."></figure>
+  <figure class="plate"><img src="img/r_hiroom_20241230_828760_cam_sampled_04.jpg" alt="Render of HiRoom 828760: ten frames of a white bedroom; every method fails."></figure>
+ </div>
+ <figcaption>Left: 828766, where GMR hurts. Base and precise produce a second copy of a wall (dark in the error view): F1 drops from 79 to 35. Right: 828760, ten frames of a white bedroom, where nobody succeeds.</figcaption>
+ <div class="fig-row">
+  <figure class="plate"><img src="img/r_hiroom_20241230_828744_cam_sampled_04.jpg" alt="Render of HiRoom 828744, where precise wins with 96.0 against base 50.5."></figure>
+  <figure class="plate"><img src="img/r_hiroom_20241230_828816_cam_sampled_14.jpg" alt="Render of HiRoom 828816, a typical success."></figure>
+ </div>
+ <figcaption>Left: 828744, the one room where precise beats base clearly. Seed 0: 96.0 against 50.5; over three seeds, base ranges 50–92. Right: 828816, a typical HiRoom success (97.3 → 100 AUC@3).</figcaption>
+</div></section>
+
+<section id="sevenscenes"><div class="w">
+ <h2>7-Scenes: the benchmark measures its reference, not the method</h2>
+ <p><span class="tag">7 scenes</span><span class="tag">100 frames of seq-01</span><span class="tag bad">reference from KinectFusion</span></p>
+ <p>GMR base is 3 points below DéjàView alone here (26.7 vs 29.7 AUC@3, 2.5 vs 3.7 AUC@1, F1 51.5 vs 53.3). Every other method lands in the same band, 24–31: COLMAP 24.0, RoMa v2 + BA 26.5, GLUEMAP 27.4, Glob3R 31.0. GMR does change the cameras: it moves pairs by 1.7° (median), more than on HiRoom (0.8°). Yet the median error against the reference goes from 3.11° to 3.33°. On every other set GMR lowers it by a factor of 2.8 (HiRoom) to 17 (ETH3D).</p>
+ <p>The reason is the reference. 7-Scenes' poses come from KinectFusion: depth-only tracking with no global optimisation, so the drift stays in. The Kinect's colour and depth images are not registered, and the poses belong to the depth sensor, not the colour camera. Brachmann et al. re-derived the poses with SfM on the colour images and found that this alone reverses method rankings: feature-based methods jump from last to first (<a href="https://arxiv.org/abs/2109.00524">On the Limits of Pseudo Ground Truth in Visual Camera Re-localisation</a>, ICCV 2021). A method that aligns the colour images better can therefore score worse here.</p>
+ <figure class="plate"><img src="img/sevenscenes.png" alt="Line charts of median translation-direction and rotation error against relative pair baseline for 7-Scenes, ScanNet++ and HiRoom, before and after GMR. On 7-Scenes, the translation error is high for short baselines and GMR doesn't change it; on ScanNet++ and HiRoom GMR drops both errors several-fold."></figure>
+ <figcaption>Median pair error by pair baseline (relative to the scene's median baseline). On 7-Scenes the translation-direction error is about 9° for the closest pairs. The 100 frames come from one continuous video, so many pairs are almost at the same spot, and there the reference's jitter decides the direction. GMR doesn't change the 7-Scenes curves (dashed vs solid), while on ScanNet++ and HiRoom it lowers both errors roughly 3–5-fold at every baseline.</figcaption>
+ <p>A scorer quirk sits on top. The 7-Scenes reference rotation matrices are not orthonormal (det ≈ 1.0007), and the evaluator converts them to float32 quaternions, which rounds small rotation errors to zero. The official 7-Scenes AUC@3 is therefore about 4 points higher than the orthonormalised value (DéjàView 29.7 vs 25.7, GMR base 26.7 vs 22.9). The other four sets match our recomputation to < 0.004.</p>
+ <figure class="plate"><img src="img/r_7scenes_pumpkin.jpg" alt="Render of 7-Scenes pumpkin: DéjàView alone and GMR base clouds look equally plausible."></figure>
+ <figcaption>pumpkin: DéjàView alone 11.6 AUC@3, GMR base 10.9. Both clouds look plausible, and both trajectories follow the reference only roughly. Brachmann et al. report pumpkin as the scene where the depth-SLAM and SfM references differ most.</figcaption>
+</div></section>
+
+<section id="precise"><div class="w">
+ <h2>Precise vs base: a low-resolution first round costs HiRoom, the fine round pays off elsewhere</h2>
+ <p>Precise runs two rounds: 240×320 with a wide robust loss (Cauchy 2 px), then 384×512 with more neighbours (10), points (1024) and iterations (25). Base runs one round at 384×512. We ran both with point-sampling seeds 0, 1 and 2 and recorded every match each round sends to the bundle adjustment against the true correspondence.</p>
+ <h3>Seeds: the HiRoom loss is systematic, not noise</h3>
+ <div class="scroll"><table>
+  <thead><tr><th>Mean ± sd over 3 seeds</th><th>HiRoom</th><th>7-Scenes</th><th>ScanNet++</th><th>DTU</th><th>ETH3D</th><th>Mean</th></tr></thead>
+  <tbody>
+   <tr><th>AUC@3 base</th><td class="b">91.1 ± 1.1</td><td class="b">26.7 ± 0.0</td><td>95.4 ± 0.0</td><td>100.0</td><td>99.0 ± 0.0</td><td class="b">82.4 ± 0.2</td></tr>
+   <tr><th>AUC@3 precise</th><td>86.8 ± 0.5</td><td>26.2 ± 0.1</td><td class="b">95.5 ± 0.1</td><td>100.0</td><td class="b">99.3 ± 0.1</td><td>81.5 ± 0.1</td></tr>
+   <tr><th>AUC@1 base</th><td class="b">60.9 ± 0.6</td><td class="b">2.5 ± 0.0</td><td>62.4 ± 0.3</td><td class="b">84.0 ± 0.2</td><td>82.7 ± 0.3</td><td>58.5 ± 0.2</td></tr>
+   <tr><th>AUC@1 precise</th><td>57.9 ± 0.5</td><td>2.2 ± 0.1</td><td class="b">65.4 ± 0.5</td><td>83.4 ± 0.4</td><td class="b">85.2 ± 0.2</td><td class="b">58.8 ± 0.1</td></tr>
+  </tbody></table></div>
+ <p>Seed 0 of base (89.8 on HiRoom) was its weakest seed, so the real gap is larger than our first comparison showed. Averaged over seeds, precise is more than 5 points worse on 7 HiRoom scenes and more than 5 points better on one. It fails the same rooms with every seed: 828760 at 0.0 / 0.0 / 0.0 (base 27 / 30 / 12), and 828766 at 36 / 36 / 19 (base 58 / 55 / 85).</p>
+ <figure class="plate"><img src="img/seeds.png" alt="Left and middle: AUC@3 and AUC@1 per benchmark for base and precise, one dot per seed; the seeds lie within about one point of each other except on HiRoom. Right: precise minus base AUC@3 for each of the 30 HiRoom scenes, sorted, with grey bars for the range over seeds; seven scenes sit between -10 and -36, one at +11."></figure>
+ <figcaption>Left and middle: one dot per seed, the bar is the mean. Right: precise − base per HiRoom scene, averaged over the three seeds; the grey bar spans the best and worst seed pairing. Single scenes swing by up to 40 points with the seed, which is why a single-seed comparison of the versions misled us.</figcaption>
+ <h3>Match diagnosis: the first round puts the cameras in a worse place</h3>
+ <p>Each refinement stage scored against the HiRoom ground truth: AUC@3 of the cameras after each stage, and the share of matches that are outliers (more than 8 px from the true correspondence, or not visible according to the GT).</p>
+ <div class="bars" role="img" aria-label="AUC@3 after each stage on HiRoom">
+  <div class="bar"><span>Feed-forward</span><i style="width:76.6%"></i><b>76.6</b></div>
+  <div class="bar"><span>Precise, round 1</span><i class="c" style="width:64.3%"></i><b>64.3</b></div>
+  <div class="bar"><span>Precise, final</span><i style="width:87.3%"></i><b>87.3</b></div>
+  <div class="bar"><span>Base (1 round)</span><i class="gr" style="width:89.8%"></i><b>89.8</b></div>
+ </div>
+ <div class="scroll"><table>
+  <thead><tr><th>HiRoom, seed 0</th><th>Feed-forward</th><th>Precise round 1</th><th>Precise final</th><th>Base</th><th>Outliers: base</th><th>Precise r1</th><th>Precise r2</th></tr></thead>
+  <tbody>
+   <tr><th>7 rooms where precise loses</th><td>60.0</td><td class="bad-t">29.0</td><td>55.1</td><td class="b">72.6</td><td>4.4 %</td><td class="bad-t">9.5 %</td><td>5.4 %</td></tr>
+   <tr><th>Other 23 rooms</th><td>81.7</td><td>75.1</td><td class="b">97.1</td><td>95.1</td><td>4.1 %</td><td>8.4 %</td><td>4.9 %</td></tr>
+  </tbody></table></div>
+ <figure class="plate"><img src="img/rounds.png" alt="Left: AUC@3 of each HiRoom scene at the feed-forward start, after precise's first round and at the end, with base's result at the right; the seven red scenes drop steeply in round 1 and end below base. Right: share of outlier matches per scene, base on x against precise round 2 on y; the points sit close to the diagonal, red and grey alike."></figure>
+ <figcaption>Left: one line per HiRoom room, red where precise ends 5 or more points below base (seed average). The dots at the right are base. Right: the final round's matches are about as clean as base's on every room, including the red ones, so the damage is done before round 2.</figcaption>
+ <ul>
+  <li><b>Round 1 makes things worse first.</b> At 240×320 with Cauchy 2 px, precise's first round ends below the feed-forward start on 19 of 30 rooms (76.6 → 64.3 AUC@3). Its matches carry twice the outliers of base's (9.5 vs 4.4 %), and its loss is wide enough to accept them.</li>
+  <li><b>Round 2 mostly repairs it, but not on the hard rooms.</b> Its matches are nearly as clean as base's (5.4 vs 4.4 % outliers, median error 0.92 vs 0.81 px on the losing rooms). On the 23 easier rooms it ends above base (97.1 vs 95.1). On the 7 hard rooms it starts from 29.0 and ends at 55.1, while base, starting from the feed-forward 60.0, reaches 72.6.</li>
+  <li><b>It is the resolution of the first round, not only precise's wide stages.</b> Earlier benchmark runs (seed 0) give the same picture on the 7 rooms. Fast, a single base-like round at 288×384, ends at 57.9. Fast followed by precise's big 384×512 round (<code>k_n2_288</code>) ends at 55.4, precise at 55.2, and base at 72.6. Once a lower-resolution round has placed the cameras on these rooms, a finer round doesn't bring them back. On the other 23 rooms all four end at 94–97.</li>
+  <li><b>Elsewhere the second round pays off.</b> On ScanNet++ and ETH3D precise beats base by about 3 points of AUC@1. The next part shows why.</li>
+ </ul>
+ <h3>The other benchmarks: the same weak first round, but there it still helps</h3>
+ <figure class="plate"><img src="img/stages.png" alt="Ten small line plots, AUC@3 on top and AUC@1 below, one column per benchmark. Precise (red) goes feed-forward, round 1, final; base (purple) goes straight from feed-forward to final. On HiRoom precise dips at round 1 and ends below base. On ScanNet++, DTU and ETH3D precise rises at round 1 and ends level with base at AUC@3 and about 3 points above it at AUC@1 on ScanNet++ and ETH3D. On 7-Scenes both stay flat at about 23-26 AUC@3 and 1 AUC@1."></figure>
+ <figcaption>Camera AUC after each stage, seed 0, from our own recomputation (orthonormalised reference rotations, so 7-Scenes sits about 4 points of AUC@3 below its official value; the other sets agree with the official scores within 0.7). Base has one round, so its line runs straight from the feed-forward start to its result.</figcaption>
+ <div class="scroll"><table>
+  <thead><tr><th>Kept matches vs the true correspondence</th><th>Median error: base</th><th>Precise r1</th><th>Precise r2</th><th>Outliers: base</th><th>Precise r1</th><th>Precise r2</th></tr></thead>
+  <tbody>
+   <tr><th>HiRoom</th><td class="b">0.63 px</td><td class="bad-t">1.17 px</td><td>0.69 px</td><td class="b">0.8 %</td><td class="bad-t">4.9 %</td><td>1.4 %</td></tr>
+   <tr><th>ScanNet++</th><td class="b">0.85 px</td><td class="bad-t">1.03 px</td><td>0.94 px</td><td class="b">1.1 %</td><td class="bad-t">3.0 %</td><td>1.4 %</td></tr>
+   <tr><th>ETH3D (GT depth for 7 % of matches)</th><td>2.51 px</td><td>2.59 px</td><td>2.60 px</td><td>6.2 %</td><td>7.7 %</td><td>6.8 %</td></tr>
+   <tr><th>7-Scenes (pseudo-GT)</th><td>8.6 px</td><td>9.1 px</td><td>10.5 px</td><td>51 %</td><td>53 %</td><td>58 %</td></tr>
+  </tbody></table></div>
+ <p class="note">Errors are in pixels of the prediction resolution, for every round. Outliers here are matches more than 8 px off among those the GT can check (in the HiRoom table above, matches the GT marks as not visible also count). DTU has no GT depth in our export, so it has no match statistics.</p>
+ <ul>
+  <li><b>The first round's matches are worse everywhere.</b> On the two sets with exact, dense GT, round 1 at 240×320 gives matches with a larger median error than base's (HiRoom 1.17 vs 0.63 px, ScanNet++ 1.03 vs 0.85) and about 3 to 6 times the outliers.</li>
+  <li><b>Outside HiRoom, round 1 still moves the cameras most of the way.</b> AUC@3 goes 72.0 → 91.3 on ScanNet++, 79.5 → 98.8 on DTU and 35.9 → 93.6 on ETH3D, and none of these 44 scenes ends round 1 below its feed-forward start. Round 2 then starts inside the basin. On HiRoom, 19 of 30 rooms end round 1 below the start. The outlier shares alone don't explain the difference (4.9 % on HiRoom, 3.0 % on ScanNet++). Our guess, not tested: HiRoom's problems are small (10–23 frames, mostly blank walls, against 100 frames on ScanNet++), so each camera has fewer good matches to outvote the bad ones.</li>
+  <li><b>Precise's 1° gain comes from more matches, not better ones.</b> Round 2's matches are no more accurate than base's (ScanNet++ 0.94 vs 0.85 px, 1.4 vs 1.1 % outliers), but it uses about three times as many (10 neighbours and 1024 points against 6 and 512) and 25 iterations instead of 15. That lifts AUC@1 on ScanNet++ from 62.3 to 65.1 and on ETH3D from 83.0 to 85.8, at equal AUC@3. On DTU, where base is already at 83.7, it changes nothing (83.2).</li>
+  <li><b>On ETH3D and 7-Scenes the match errors measure the reference.</b> On ETH3D the GT depth covers only 7 % of the kept matches, and there the refined match sits a median 2.5 px from the GT projection, while the geometric warp before refinement sits 0.9 px from it (round 2). The refiner follows the image, and the poses end at 85.8 AUC@1, so the GT projection probably differs from the images by a few pixels, plausibly the residual lens distortion that the lens model corrects. We have not checked this. On 7-Scenes the matches sit 9–10 px from the pseudo-GT correspondences, and the more precise refines, the further its cameras move from the reference (25.7 → 24.1 → 22.3 AUC@3).</li>
+ </ul>
+ <h3>What this suggests</h3>
+ <ul>
+  <li>Run precise's fine round from base's result (base, then one 384×512 round with 10 neighbours and 1024 points), not after a lower-resolution round. It keeps what helps on ScanNet++ and ETH3D (the extra matches and iterations) and drops what hurts on HiRoom (the 240×320 round). Neither the benchmark nor the dev set has tested this order yet.</li>
+  <li>Or keep the coarse round only where it helps: accept its result only if the BA cost of the next round's matches drops; otherwise fall back to the feed-forward cameras.</li>
+  <li>Both are cheap to test: each takes about 15–20 minutes for the 81 scenes on one RTX 5090.</li>
+ </ul>
+</div></section>
+
+<section id="method"><div class="w">
+ <h2>Setup</h2>
+ <div class="two">
+  <div>
+   <p><b>GMR</b> (geometry-guided match refinement): DéjàView predicts depth and cameras. For each frame pair, the predicted geometry warps pixels from one frame into the other; RoMa v2's refiners, fine-tuned on synthetic data (refiner d3), correct the warp; a GPU Levenberg-Marquardt bundle adjustment then solves for cameras, focal length, k₁, k₂ and a shared principal point. <b>Base</b>: one round at 384×512, 6 neighbours, 512 points per frame, 15 iterations. <b>Precise</b>: the two-round version above. Turbo and fast are lighter versions of base.</p>
+   <p><b>Baselines</b>, all on the same 81 scenes: RoMa v2 + BA from DéjàView's cameras, COLMAP 4.2 incremental, GLUEMAP with π³ or DéjàView as backbone, Glob3R.</p>
+  </div>
+  <div>
+   <p><b>Pose metric</b>: after aligning to the first frame, each frame pair's error is the larger of the relative-rotation error and the translation-direction error; AUC@k integrates the share of pairs below each threshold up to k° (1° bins; 0.1° bins for AUC@1). <b>F1</b>: the benchmark's recon_unposed mode: the predicted poses are Sim(3)-aligned to the GT poses, the predicted depth is fused with them (TSDF), and the cloud is scored against the GT at the benchmark's threshold.</p>
+   <p><b>Sources</b>: <code>scripts/gmr_analysis.py</code> (per-scene table, pair errors), <code>gmr_report_figs.py</code>, <code>gmr_render.py</code>, <code>gmr_diag.py</code> (per-match record), <code>gmr_diag_report.py</code>; runs in <code>workspace/tto/dvlt/gmrv_all/</code> and <code>gmr_diag/</code>.</p>
+  </div>
+ </div>
+</div></section>
+<footer><div class="w">DA3 benchmark (HiRoom, 7-Scenes, ScanNet++, DTU-64, ETH3D), all 81 pose scenes, RTX 5090. Everything uses seed 0 unless a seed is stated.</div></footer>
+</body>
+</html>
