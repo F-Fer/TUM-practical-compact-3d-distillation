@@ -3,6 +3,7 @@ only the matches differ"). Reads the rows of results/gmr/roma_compute.md (writte
 the table. Writes <out>.png (300 dpi, for slides) and <out>.pdf (vector, for LaTeX).
 
 uv run scripts/plot_gmr_roma_bars.py [--model DéjàView] [--roma turbo] [--gmr fast] [--out results/gmr/roma_vs_gmr_bars]
+    --baseline glob3r: Glob3R (its own Pi3X pipeline) in place of RoMa v2 + BA, default out results/gmr/glob3r_vs_gmr_bars
 The deck uses Arial; tum2 has no Arial-metric font, so PLOT_FONTS=<dir> registers the .ttf files there (e.g. Arimo 400 / 700
 from Google Fonts), otherwise matplotlib's DejaVu Sans is used.
 """
@@ -43,11 +44,14 @@ def main():
     ap.add_argument("--model", default="DéjàView")
     ap.add_argument("--roma", default="turbo", help="RoMa + BA setting (turbo is its fastest and most accurate)")
     ap.add_argument("--gmr", default="fast", help="GMR version")
-    ap.add_argument("--out", default=f"{REPO}/results/gmr/roma_vs_gmr_bars")
+    ap.add_argument("--baseline", default="roma", choices=["roma", "glob3r"])
+    ap.add_argument("--out", default="")
     a = ap.parse_args()
 
+    a.out = a.out or f"{REPO}/results/gmr/{'roma' if a.baseline == 'roma' else 'glob3r'}_vs_gmr_bars"
     rows = read_rows(a.table)
-    r = rows[(a.model, "RoMa + BA", a.roma)]
+    r = rows[(a.model, "RoMa + BA", a.roma)] if a.baseline == "roma" else rows[("Pi3X", "Glob3R", "")]
+    bname = "RoMa v2 + BA" if a.baseline == "roma" else "Glob3R"
     g = rows[(a.model, "GMR", a.gmr)]
     cats = [lab for _, lab in SETS] + ["All 81 scenes"]
     rv = [float(r[k]) for k, _ in SETS] + [float(r["AUC@3"])]
@@ -93,20 +97,23 @@ def main():
 
     # legend: swatch + name + time per scene, in one row above the bars
     lx, ly = 0.15, 0.925
-    for col, txt in ((ORANGE, f"RoMa v2 + BA · {rt:.1f} s per scene"), (PURPLE, f"GMR {a.gmr} (ours) · {gt:.1f} s per scene")):
+    for col, txt in ((ORANGE, f"{bname} · {rt:.1f} s per scene"), (PURPLE, f"GMR {a.gmr} (ours) · {gt:.1f} s per scene")):
         fig.patches.append(FancyBboxPatch((lx, ly - 0.012), 0.016, 0.03, boxstyle="round,pad=0,rounding_size=0.003",
                                           transform=fig.transFigure, fc=col, ec="none"))
         t = fig.text(lx + 0.024, ly, txt, va="center", ha="left", color=INK, fontsize=14)
         fig.canvas.draw()
         lx = t.get_window_extent().transformed(fig.transFigure.inverted()).x1 + 0.04
-    fig.text(0.15, 0.035, f"Pose AUC@3 (%). Both start from {a.model}'s prediction and use the same GPU BA and camera model.\n"
-             "Time per scene = forward pass + refinement (mean over the 81 scenes, image loading excluded), RTX 5090.", color=MUTED, fontsize=11.5, ha="left",
-             linespacing=1.4)
+    note = (f"Pose AUC@3 (%). Both start from {a.model}'s prediction and use the same GPU BA and camera model.\n"
+            "Time per scene = forward pass + refinement (mean over the 81 scenes, image loading excluded), RTX 5090."
+            if a.baseline == "roma" else
+            f"Pose AUC@3 (%). GMR starts from {a.model}'s prediction; Glob3R (NeurIPS 2026) runs its whole pipeline on Pi3X.\n"
+            "Time per scene: GMR forward pass + refinement, Glob3R its full pipeline (image loading excluded), RTX 5090.")
+    fig.text(0.15, 0.035, note, color=MUTED, fontsize=11.5, ha="left", linespacing=1.4)
 
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     for ext in ("png", "pdf"):
         fig.savefig(f"{a.out}.{ext}", facecolor="white")
-    print(f"{a.out}.png / .pdf: RoMa {a.roma} {rv[-1]:.1f} at {rt:.2f} s, GMR {a.gmr} {gv[-1]:.1f} at {gt:.2f} s")
+    print(f"{a.out}.png / .pdf: {bname} {rv[-1]:.1f} at {rt:.2f} s, GMR {a.gmr} {gv[-1]:.1f} at {gt:.2f} s")
 
 
 if __name__ == "__main__":
