@@ -1,6 +1,6 @@
 #!/bin/bash
 # The GMR versions after the one-recipe revision of 2026-12-13 (gmr_ba.py VERSIONS: depth grid by default, precise =
-# base + budget), all 81 pose scenes; knowledge: guided-match-refinement ("one scaling recipe"). Before = the runs of
+# base + budget), all 81 pose scenes; knowledge: guided-match-refinement ("Answer after the one recipe"). Before = the runs of
 # 2026-12-06 (k_*, v_*), the DéjàView base after = s_dg8, the DéjàView precise seeds 1 / 2 = s_b1big_s1 / _s2 (one-round
 # versions: the depth grid leaves the pose unchanged).
 # Parts: DV  = DéjàView turbo / fast / precise, seed 0, saved for F1;

@@ -4,7 +4,7 @@ time from seed 0. Reads only metric JSONs (login node is fine).
 
     PLOT_FONTS=<dir with Arimo .ttf> .venv/bin/python scripts/plot_gmr_recipe.py [out dir, default results/gmr]
 
-Writes gmr_recipe_before_after.{png,md}. knowledge: guided-match-refinement ("one scaling recipe").
+Writes gmr_recipe_before_after.{png,md}. knowledge: guided-match-refinement ("Answer after the one recipe").
 """
 import json
 import os

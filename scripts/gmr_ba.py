@@ -113,17 +113,23 @@ PRESETS = {
                 "loss_rounds": "2,0.5,0.5", "img_res": 1280},
 }
 
-# The GMR versions (2026-12-06, revised 2026-12-13; knowledge: guided-match-refinement, "one scaling recipe"). One
-# recipe for every version, with the camera model k r^2 + k2 r^4, a shared principal point and the depth fitted to the
-# BA points with a smooth 8-cell log-depth grid per frame (F1 +0.5 on DéjàView base, pose unchanged, no extra time):
-# - family by the start: the one-round family (refiners 4@2, 4, 2) for good starts (DéjàView); the wide family, whose
-#   base and precise first run a coarse 240x320 round with refiner 4 at 1/4 resolution and a wide Cauchy (2 px), for
-#   weak starts (DA3-SMALL; a coarse round costs good starts HiRoom precision, knowledge "precise vs base");
+# The GMR versions (2026-12-06, revised 2026-12-13; knowledge: guided-match-refinement, "Answer after the one recipe").
+# One recipe for every version, with the camera model k r^2 + k2 r^4, a shared principal point and the depth fitted to
+# the BA points with a smooth 8-cell log-depth grid per frame (F1 +0.5 on DéjàView base, +2.8 on DA3-SMALL base_wide,
+# pose unchanged, no extra time):
+# - family by the start: the one-round family (refiners 4@2, 4, 2) for good starts (DéjàView); the wide family for
+#   weak starts (DA3-SMALL) adds refiner 4 at 1/4 resolution first (4@4) and, in base / precise, one re-warp: a second
+#   round from the geometry the first BA corrected. Both are needed (without 4@4 -2.0 AUC@3, without the re-warp -0.9,
+#   2026-12-14); running the first round at 240x320 with a wide Cauchy (2 px) only saves time (1.4 s at equal AUC@3).
+#   4@4 / a coarse round cost good starts HiRoom precision (knowledge "Precise vs base");
 # - budget: turbo (every 2nd frame a source) < fast (288x384) < base (384x512) < precise = base with 10 neighbours,
 #   1024 points and 25 LM iterations in its (last) round.
-# Benchmark runs (workspace/tto/<model>/gmrv_all): one-round family turbo = k_e2s3_288, fast = k_m288, base = k_m384,
-# precise = s_b1big (seeds _s1, _s2), all before the depth grid; wide family turbo_wide = v_wide288_e2, fast_wide =
-# v_wide288, base_wide = v_lite384 (before the grid). w2 = the precise of 2026-12-06 to 12 (k_w2), kept to reproduce it.
+# Benchmark runs of these versions (workspace/tto/<model>/gmrv_all, metrics kept in results/pba/runs/<model>/gmrv_all;
+# gmr_jobs/recipe.sh, read by plot_gmr_recipe.py / plot_gmr_scaling.py): one-round family (DéjàView) turbo = r_turbo,
+# fast = r_fast, base = s_dg8 (pose seeds k_m384, _s1, _s2: the grid leaves one-round poses unchanged), precise =
+# r_precise (pose seeds s_b1big_s1, _s2); wide family (DA3-SMALL) turbo_wide = r_turbo_wide, fast_wide = r_fast_wide,
+# base_wide = r_base_wide, precise_wide = r_precise_wide (seeds _s1, _s2). The same before the grid: k_e2s3_288,
+# k_m288, k_m384, v_wide288_e2, v_wide288, v_lite384. w2 = the precise of 2026-12-06 to 12 (k_w2), kept to reproduce it.
 _CAM = {"radial": 2, "refine_pp": 1}
 _ONE = {**PRESETS["turbo"], **_CAM, "res": "288x384", "stages": "4@2,4,2", "pts": 512, "depth_fit": "grid:8"}
 _WIDE = {**_ONE, "stages": "4@4,4@2,4,2"}

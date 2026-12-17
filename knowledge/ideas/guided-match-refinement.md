@@ -1,7 +1,7 @@
 # Geometry-guided match refinement (GMR): the feed-forward geometry as the coarse matcher, a small learned refiner, then BA
 
-Status: **open, positive: scaled up (2026-11-29, RTX 5090): from the raw prediction, no benchmark scene in training, held-out SMALL / BASE / LARGE / DéjàView 76.6 / 78.7 / 80.9 / 80.9; before (11-25, 3080): clean-fold refiners from B′ 71.5 / 76.7 / 80.2 vs B′ 44.1 / 57.0 / 69.9; write-up `reports/Geometry-guided match refinement.md`; 2026-12-06: four versions per model on all 81 scenes, every one above every RoMa v2 + BA setting, section "Final versions")** · Area: TTO method /
-learned refinement step · Updated 2026-12-06
+Status: **open, positive: scaled up (2026-11-29, RTX 5090): from the raw prediction, no benchmark scene in training, held-out SMALL / BASE / LARGE / DéjàView 76.6 / 78.7 / 80.9 / 80.9; before (11-25, 3080): clean-fold refiners from B′ 71.5 / 76.7 / 80.2 vs B′ 44.1 / 57.0 / 69.9; write-up `reports/Geometry-guided match refinement.md`; 2026-12-06: four versions per model on all 81 scenes, every one above every RoMa v2 + BA setting, section "Final versions"; 2026-12-13/14: one scaling recipe with a depth grid, DéjàView 79.0-82.4 AUC@3 / F1 73.0-74.7 at 2.0-5.6 s total, DA3-SMALL 65.4-76.6 / 55.9-60.8 at 1.2-5.9 s, section "Precise vs base")** · Area: TTO method /
+learned refinement step · Updated 2026-12-14
 
 **Answer.** Yes. Feeding the feed-forward geometric warp to RoMa v2's refiners and running BA works only once the 1/4
 refiner is fine-tuned on feed-forward errors (15 min). With RoMa's weights it captures only errors of ≤ 2-3 px. Fine-tuned,
@@ -30,6 +30,20 @@ difference: the camera model in the BA (k r² + k2 r⁴, shared principal point;
 point), every 2nd frame a source (half the time), and for SMALL the wide 1/4-resolution stage first. The accurate end
 is saturated (nothing beat W2 on dev; DéjàView's base beats precise on the benchmark), and the dev set has no HiRoom /
 ScanNet++ counterpart, which is where the two families differ.
+
+**Answer after the one recipe (2026-12-13/14, section "Precise vs base", table `results/gmr/gmr_scaling.md`, plot
+`scripts/plot_gmr_scaling.py`).** The versions follow one recipe (`gmr_ba.py` VERSIONS): a family by start quality and
+a budget ladder turbo < fast < base < precise, where precise is base with a bigger last round (10 neighbours, 1024
+points, 25 iterations) instead of W2's two rounds, and every version fits the depth to the BA points with a smooth
+8-cell log-depth grid per frame instead of one median scale. All 81 scenes, AUC@3 / AUC@1 / F1 at total seconds per
+scene (forward + GMR, image loading excluded; 3-seed mean for base / precise): DéjàView alone 58.7 / 13.2 / 67.7 at 1.3,
+turbo 79.0 / 47.9 / 73.0 at 2.0, fast 81.2 / 53.7 / 74.6 at 2.6, base 82.4 / 58.5 / 74.7 at 3.6, precise 82.2 / 59.8 /
+74.6 at 5.6 (W2 was 81.5 / 58.8 / 73.1 at 9.9); DA3-SMALL alone 14.4 / 0.6 / 32.3 at 0.4, turbo 65.4 / 37.3 / 55.9 at
+1.2, fast 69.8 / 40.2 / 57.7 at 1.9, base 75.3 / 50.9 / 60.5 at 4.0, precise 76.6 / 53.5 / 60.8 at 5.9. The depth grid
+lifts F1 most from the weak start (+2.8 / +3.1 at base / precise). Precise's gain is sub-degree: AUC@3 is saturated
+where the GT is precise and F1 is limited by the depth maps, so precise is kept and reported with AUC@1. The weak-start
+family needs refiner 4 at 1/4 resolution first (4@4) and one re-warp (a second round from the corrected geometry); its
+low-resolution first round only saves time.
 
 **Idea.** A dense matcher such as RoMa v2 is a large coarse stage (DINOv3 ViT-L descriptor + transformer matcher, warp at
 1/16) followed by three small convolutional refiners (1/4, 1/2, 1/1 on VGG19-BN features; local correlation of ±3 cells at
@@ -397,6 +411,10 @@ Report page (all benchmarks, metrics, renders): `results/gmr/analysis/site/index
 - Open (2026-12-06): depth-only PBA at the end (`radial=false`) ignores the BA's k / k2 and lowers DéjàView's F1
   with the camera model (73.1 → 72.0); it needs the BA's distortion. The dev set needs a HiRoom / ScanNet++ counterpart
   (Hypersim scenes outside the refiner training) to choose between the version families without the benchmark.
+- Open (2026-12-14): HiRoom `828766/cam_sampled_10` drops 66.0 → 19.5 AUC@3 with precise's bigger round in all 3
+  seeds (base is fine); a 240x320 first round with 0.5 px for the wide family (would drop `loss_rounds` at base_wide's
+  speed); F1 of the rounds runs `r2_{A,B,C}` (seed 0 saved); F1 is limited by the depth maps (DéjàView fast / base /
+  precise 74.6 / 74.7 / 74.6), so better depth is the next lever for recon, not more matching.
 - Don't repeat: more matching budget after W2 (neighbours, points, iterations, a third round, 768x1024), batched
   source frames (`src_batch`, no speed-up), pre-alignment by PBA or VGG-feature BA before GMR with refiner d3.
 
