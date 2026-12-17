@@ -38,7 +38,6 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import run_tto_pba as rp  # noqa: E402
 
 
 def gt_depth(image_file, H, W):
@@ -171,6 +170,9 @@ def make_depth(mode, da3, gt, image_files):
 
 
 def main():
+    import run_tto_pba as rp  # here, not at module level: the GT depth loaders above are imported without its
+    # dependencies (open3d needs libGL, which the tum2 login node lacks)
+
     mode, args = sys.argv[1], sys.argv[2:]
     refine = rp.refine_scene
 

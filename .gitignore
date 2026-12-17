@@ -22,3 +22,7 @@ results/figures/
 /results/pba/runs6/
 /results/**/*.json
 /results/**/*.jsonl
+# GMR analysis report: only the page (site/) is tracked; raw figures, full-size renders and per-pair data stay local
+/results/gmr/analysis/figs/
+/results/gmr/analysis/renders/
+/results/gmr/analysis/*.npz
