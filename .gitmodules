@@ -19,3 +19,6 @@
 [submodule "third_party/Glob3R"]
 	path = third_party/Glob3R
 	url = https://github.com/aigc3d/Glob3R.git
+[submodule "third_party/solv3r"]
+	path = third_party/solv3r
+	url = https://github.com/ubc-vision/solv3r.git

@@ -2187,3 +2187,9 @@ dvlt,gmrv_all/s_b2s_s1,other,full,82.4,96.8,,,6.59,91.5,25.9,95.5,100.0,99.3,,,,
 dvlt,gmrv_all/s_b2s_s2,other,full,82.0,96.8,,,6.59,89.7,25.7,95.5,100.0,99.2,,,,,,2026-12-17,results/pba/runs/dvlt/gmrv_all/s_b2s_s2
 dvlt,gmrv_all/s_dg4,other,full,82.2,96.8,74.6,hiroom+7scenes+scannetpp+eth3d,2.35,89.8,26.7,95.4,99.9,99.0,85.3,50.9,77.6,84.6,,2026-12-17,results/pba/runs/dvlt/gmrv_all/s_dg4
 dvlt,gmrv_all/s_dg8,other,full,82.2,96.8,74.7,hiroom+7scenes+scannetpp+eth3d,2.35,89.8,26.7,95.4,99.9,99.0,85.2,51.3,77.7,84.8,,2026-12-17,results/pba/runs/dvlt/gmrv_all/s_dg8
+solv3r_C16,eval,feedforward,full,58.3,93.8,69.4,hiroom+7scenes+scannetpp+eth3d,,72.3,30.6,71.9,81.0,35.8,79.6,54.5,71.3,72.4,,2026-12-20,workspace/evaluation/solv3r_C16
+solv3r_C16,gmrv_all/r_base,other,full,82.1,96.8,74.9,hiroom+7scenes+scannetpp+eth3d,2.35,88.4,27.6,95.6,100.0,98.8,85.2,52.2,77.8,84.3,,2026-12-20,results/pba/runs/solv3r_C16/gmrv_all/r_base
+solv3r_C16,gmrv_all/r_fast,other,full,81.3,96.7,74.9,hiroom+7scenes+scannetpp+eth3d,1.35,86.0,27.4,95.0,99.9,98.1,84.6,52.2,77.7,85.1,,2026-12-20,results/pba/runs/solv3r_C16/gmrv_all/r_fast
+solv3r_C16,gmrv_all/r_precise,other,full,82.2,96.7,74.6,hiroom+7scenes+scannetpp+eth3d,4.30,89.9,26.8,95.7,100.0,98.7,84.7,50.8,77.9,84.8,,2026-12-20,results/pba/runs/solv3r_C16/gmrv_all/r_precise
+solv3r_C16,gmrv_all/r_turbo,other,full,77.6,96.0,73.0,hiroom+7scenes+scannetpp+eth3d,0.74,78.6,27.3,88.6,98.7,94.8,80.5,50.4,76.4,84.6,,2026-12-20,results/pba/runs/solv3r_C16/gmrv_all/r_turbo
+solv3r_C16,start/solv3r_C16_pba,other,full,71.7,95.3,71.9,hiroom+7scenes+scannetpp+eth3d,,89.9,27.8,81.3,92.2,67.2,84.2,51.3,72.2,80.1,,2026-12-20,results/pba/runs/solv3r_C16/start/solv3r_C16_pba

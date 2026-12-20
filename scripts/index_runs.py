@@ -14,7 +14,7 @@ A run is any folder with a metric_results/ subfolder. The same (model, run) foun
 the copy with the most metric files (ties: results/ first).
 
 Columns:
-  model, run        model folder (DA3-SMALL, dvlt_K4, ...) and the run's path below it (groups like runs6/eth3d_all
+  model, run        model folder (DA3-SMALL, dvlt_K4, solv3r_C16, ...) and the run's path below it (groups like runs6/eth3d_all
                     are prefixed)
   kind              pba (has pba_config.json), track (Antonin's run_tto_ba.py: per-scene `ba`/`track_s` keys),
                     feedforward (workspace/evaluation), views, other
@@ -63,7 +63,7 @@ NOW_FIXED = {"impl": "analytic", "lm_impl": "analytic", "lm_solver": "dense32", 
              # options of the lpba branch removed on 2026-11-26 (last version at commit 107ea16), at their inert defaults
              "depth_basis": "", "basis_grid": 0, "w_smooth": 0.0, "grid_levels": "", "grid_proj": False,
              "grid_proj_w": 1000.0, "pose_prior_oracle": 0.0}
-MODEL_RE = re.compile(r"^(DA3-|dvlt|VGGT|Pi3|pilot_|colmap$|gluemap$|glob3r$)")  # colmap: SfM from scratch (colmap_sfm.py), no model; gluemap: GLUEMAP (gluemap_run.py), run = its backbone; glob3r: Glob3R (glob3r_run.py)
+MODEL_RE = re.compile(r"^(DA3-|dvlt|solv3r|VGGT|Pi3|pilot_|colmap$|gluemap$|glob3r$)")  # colmap: SfM from scratch (colmap_sfm.py), no model; gluemap: GLUEMAP (gluemap_run.py), run = its backbone; glob3r: Glob3R (glob3r_run.py)
 
 
 def load(path):

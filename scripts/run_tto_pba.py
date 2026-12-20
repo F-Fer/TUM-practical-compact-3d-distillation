@@ -1117,7 +1117,9 @@ class Kernel:
 # ---------------------------------------------------------------- one scene
 
 
-def refine_scene(image_files, pred, cfg, device):
+def refine_scene(image_files, pred, cfg, device, images=None):
+    """images: optional [N, 3, H, W] RGB in [0, 1] at the prediction's resolution (e.g. the tensor the feed-forward model already holds); then
+    nothing is read from disk (image_files is unused) and `decode_s` is only the model construction."""
     torch.manual_seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     if device.type == "cuda":
@@ -1130,7 +1132,7 @@ def refine_scene(image_files, pred, cfg, device):
     conf = torch.from_numpy(pred["conf"]).float().to(device)
     ext = torch.from_numpy(pred["extrinsics"]).float().to(device)
     K = torch.from_numpy(pred["intrinsics"]).float().to(device)
-    images = load_images(image_files, H, W).to(device)
+    images = (load_images(image_files, H, W) if images is None else images).to(device)
     model = PBA(images, depth, conf, ext, K, cfg).to(device)
 
     decode_s = time.perf_counter() - start
@@ -1171,6 +1173,8 @@ def refine_scene(image_files, pred, cfg, device):
             if device.type == "cuda":
                 torch.cuda.synchronize()
             info["feat_s"] = time.perf_counter() - t_feat
+        for key in [key for key in blurred if key[1] not in levels[level:]]:  # memory: drop the blurred maps of finished levels
+            del blurred[key]
         img = blur(cfg["features"], sigma)
         stride = max(1.0, sigma)  # NCC patch spacing grows with the blur
         kernel.set_level(img, grey_huber, stride)
