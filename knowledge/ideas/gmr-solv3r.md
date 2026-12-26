@@ -24,7 +24,8 @@ are 3-seed means (82.4 / 82.2); compare the Solv3R seed-0 values with the Déjà
 ## Open / don't repeat
 - turbo seeds 1 / 2 before quoting turbo on Solv3R (the −1.4 is one seed).
 - Fewer calls (C = 8, 1.0 s less forward pass) + GMR: part of the init-quality ablation; would also close the 0.24 s gap.
-- The saved predictions (start, `_pba`, the four versions) are the input for the F1 threshold sweep (PhD feedback 2026-12-17).
+- The saved predictions (start, `_pba`, the four versions) are the input for the F1 threshold sweep (PhD feedback 2026-12-17). Done 2026-12-21:
+  [f1-threshold](f1-threshold.md).
 - Don't rerun DéjàView arms for new experiments: Solv3R only.
 
 Related: [guided-match-refinement](guided-match-refinement.md); Antonin's `solv3r`, `keyframe-localisation` (branch `keyframes`) and

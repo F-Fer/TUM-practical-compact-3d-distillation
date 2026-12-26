@@ -52,6 +52,11 @@ scene lists `scripts/devset/scenes.py`; feed-forward predictions in `workspace/e
   takes ~80 s and ≤ 15 GB RAM; on the full set its fusion needs up to ~58 GB.
 - **DTU:** DTU-64 for pose, DTU-49 Chamfer distance (mm) for recon. Every track-BA run scores DTU-64 AUC@3 = 100
   (saturated), which inflates the five-dataset mean of track runs by several points.
+- **F1 threshold and ceilings** (2026-12-21, [f1-threshold](ideas/f1-threshold.md), `scripts/f1_sweep.py`): the
+  benchmark threshold (5 cm indoor, 25 cm ETH3D) is loose for GMR-level cameras. Above 1x every method saturates, and at
+  0.4x the methods separate more (Solv3R start → GMR base +12.7 F1 instead of +5.5). Ceilings with GT cameras + GT depth
+  on the same pixels: HiRoom 99.9, 7-Scenes 91.8, ScanNet++ 86.5 (recall: 100 frames don't cover the GT mesh), ETH3D
+  96.1. On 7-Scenes F1 needs GT cameras (KinectFusion poses), so GT depth alone doesn't help there.
 - Recon scores aren't exactly reproducible (Open3D's unseeded point sampling, ~1e-4 F1). On tum2 BASE's initial
   ETH3D F1 is 3-7 points above tum1's (different predictions, same pose).
 

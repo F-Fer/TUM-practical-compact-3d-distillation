@@ -99,6 +99,11 @@ precise **79.0 / 81.2 / 82.4 / 82.2**, AUC@1 47.9 / 53.7 / 58.5 / 59.8, F1 73.0 
 **Solv3R C = 16 replaces DéjàView as the main model** (2026-12-19, [gmr-solv3r](ideas/gmr-solv3r.md), seed 0): turbo /
 fast / base / precise **77.6 / 81.3 / 82.1 / 82.2**, AUC@1 47.0 / 54.1 / 58.0 / 59.9, F1 73.0 / 74.9 / 74.9 / 74.6 at
 2.3 / 2.9 / 3.9 / 5.9 s (alone 58.3 / 11.2 / 69.4 at 1.5 s), equal to DéjàView's seed-0 runs except turbo (−1.4, one seed).
+**The F1 plateau is depth, not the threshold** (2026-12-21, [f1-threshold](ideas/f1-threshold.md), Solv3R, 68 recon
+scenes): at 0.4x the benchmark threshold (2 cm / ETH3D 10 cm) start / photometric / RoMa + BA / turbo / fast / base /
+precise F1 37.6 / 43.7 / 43.2 / 47.1 / 49.4 / 50.3 / 50.4 (GMR's gain over the start +12.7 instead of +5.5 at 1x). After
+GMR base, GT cameras add +0.4 F1 and GT depth +7.1 (both 93.6); on HiRoom / ScanNet++ / ETH3D GMR's cameras are as good as
+GT for F1 (82.5 → 83.2 with GT cameras, 92.7 with GT depth). Table `results/gmr/f1_sweep.md`.
 **SfM baselines** (2026-12-11, all 81 scenes, total time per scene with image loading excluded for every method):
 COLMAP incremental 63.8 at 25 s ([colmap-baseline](ideas/colmap-baseline.md)), Glob3R 69.2 at 18 s, F1 71.8
 ([glob3r-baseline](ideas/glob3r-baseline.md)), GLUEMAP Pi3 71.5 / DéjàView 73.1 at ~300 s
@@ -161,6 +166,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
     - predicted precision in the BA;
     - depth from the BA points: an 8-cell log-depth grid per frame is the default since 12-13 (F1 +0.5 DéjàView,
       +2.8 DA3-SMALL base); F1 is now flat across fast / base / precise, so better depth maps are the next lever;
+      confirmed on 12-21 ([f1-threshold](ideas/f1-threshold.md)): GT cameras +0.4 F1, GT depth +7.1 after GMR base;
     - one HiRoom room (`828766/cam_sampled_10`) where precise's bigger round converges wrong (66.0 → 19.5, all seeds);
     - the iterative loop.
 
@@ -215,6 +221,7 @@ the next larger model alone for SMALL→BASE and BASE→LARGE (held-out too), an
 | [depth-free-pose](ideas/depth-free-pose.md) | open (AUC small positive, F1 not better than B′, no scaling) | pose-only refinement on the Sampson distance of dense NCC patch matches (no depth unknowns); epipolar → B′ → epipolar dev 46.1 vs 42.8; plane sweep on RoMa cameras F1 43.4 → 58.5 (HiRoom) |
 | [guided-match-refinement](ideas/guided-match-refinement.md) | **open, positive: scaled up (2026-11-29)** | the feed-forward geometry replaces RoMa v2's coarse stage: geometric warp of every covisible pair → RoMa's conv refiners → GPU BA with free points (`scripts/gmr_ba.py`). Scale-up (`gmr_train2.py`, Hypersim + TartanAir, the errors of SMALL / BASE / LARGE / DéjàView, 1.8 h, no benchmark scene): **from the raw prediction** with a cheap wide round (W2), held-out SMALL **76.6**, BASE **78.7**, LARGE **80.9**, DéjàView **80.9** at 9.2 s (benchmark-trained refiners from B′ 71.8 / 76.2 / 80.6); + depth-only PBA held-out F1 61.6 / 68.3 / 74.8 / 74.8. ARKit's LiDAR GT capped the ARKit-only refiners (68.1); the wide recurrent refiner W3 and DA3-SMALL's own head maps next to VGG help the match benchmark, not BA; **versions** (12-06, 81 scenes, per model on its dev): DéjàView 79.0-82.2 AUC@3 at 0.7-8.7 s, DA3-SMALL 65.4-76.7, all above RoMa v2 + BA (69.7 / 64.0 at ≥ 12.5 s); **one recipe** (12-13/14, depth grid, precise = base + a bigger round): DéjàView 79.0-82.4 AUC@3 / F1 73.0-74.7 at 2.0-5.6 s total, DA3-SMALL 65.4-76.6 / 55.9-60.8 at 1.2-5.9 s; the weak start needs 4@4 + one re-warp |
 | [gmr-solv3r](ideas/gmr-solv3r.md) | answered: no difference; **Solv3R is the main model from 2026-12-19** | Solv3R C = 16 + GMR (one recipe, 81 scenes, seed 0) = DéjàView + GMR: turbo / fast / base / precise 77.6 / 81.3 / 82.1 / 82.2 AUC@3 (AUC@1 47.0-59.9, F1 73.0-74.9) at 2.3-5.9 s total vs DéjàView 79.0 / 81.2 / 82.2 / 82.2; alone 58.3 / F1 69.4, forward 1.51 s (DéjàView 1.27 s); photometric TTO from the same start 71.7 |
+| [f1-threshold](ideas/f1-threshold.md) | answered: mostly no, the plateau is depth | Solv3R + GMR, 68 recon scenes: fast / base / precise separate only at tighter thresholds (0.4x: 49.4 / 50.3 / 50.4); GMR's gain over the start grows (+5.5 at 1x, +12.7 at 0.4x); oracles after base: GT cameras +0.4, GT depth +7.1, both 93.6; ScanNet++ capped by coverage (86.5), 7-Scenes by its KinectFusion poses |
 | [local-windows](ideas/local-windows.md) | rejected | DA3-SMALL is far better inside 16-frame windows (ScanNet++ local pairs AUC@3 19 vs 5) but stitched windows are a worse PBA start (27-30 vs 34.0) |
 | [distillation](ideas/distillation.md) | dropped | lessons from the strategy runs before the plan change; new pilot in dejaview-few-step-distillation |
 
